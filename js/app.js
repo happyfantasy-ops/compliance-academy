@@ -1,0 +1,471 @@
+/* ===== VASP Compliance Academy — application logic ===== */
+(function () {
+  "use strict";
+  const PASS = 80;
+  const STORE_KEY = "vasp-academy-v1";
+  const C = window.CONTENT;
+
+  /* ---------- state ---------- */
+  function defaultState() {
+    return { v: 1, onboarded: false, focus: { all: true, ids: [] }, unlockAll: false, read: {}, quiz: {}, exam: {}, cases: {} };
+  }
+  let S = load();
+  function load() {
+    try { const raw = localStorage.getItem(STORE_KEY); if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) return Object.assign(defaultState(), p); } } catch (e) {}
+    return defaultState();
+  }
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить прогресс (localStorage недоступен)"); } }
+
+  /* ---------- helpers ---------- */
+  const $ = (s) => document.querySelector(s);
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  /* перемешивание вариантов ответа с сохранением правильного индекса */
+  function shuffleOpts(x) { const order = shuffle(x.options.map((_, i) => i)); return Object.assign({}, x, { options: order.map((i) => x.options[i]), correct: order.indexOf(x.correct) }); }
+  let toastTimer;
+  function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600); }
+  function go(h) { if (location.hash === h) render(); else location.hash = h; }
+  function levelById(id) { return C.levels.find((l) => l.id === id); }
+  function moduleById(id) { return C.modules.find((m) => m.id === id); }
+  function caseById(id) { return C.cases.find((c) => c.id === id); }
+  function jurById(id) { return C.jurisdictions.find((j) => j.id === id); }
+  function modulesOf(level) { return C.modules.filter((m) => m.level === level); }
+  function coreOf(level) { return modulesOf(level).filter((m) => !m.jur); }
+  function focusOf(level) { if (S.focus.all) return []; return modulesOf(level).filter((m) => m.jur && S.focus.ids.includes(m.jur)); }
+  function relevantOf(level) { return coreOf(level).concat(focusOf(level)); }
+  function passed(id) { return (S.quiz[id] && S.quiz[id].best >= PASS); }
+  function coreAllPassed(level) { return coreOf(level).every((m) => passed(m.id)); }
+  function levelCompleted(level) { return S.exam[level] && S.exam[level].best >= PASS; }
+  function levelUnlocked(level) {
+    const l = levelById(level); if (!l) return false; if (l.num === 1 || S.unlockAll) return true;
+    const prev = C.levels.find((x) => x.num === l.num - 1); return prev ? levelCompleted(prev.id) : true;
+  }
+  function examAvailable(level) { return levelUnlocked(level) && coreAllPassed(level); }
+  function levelProgress(level) {
+    const rel = relevantOf(level); if (!rel.length) return { done: 0, total: 0, pct: 0 };
+    const done = rel.filter((m) => passed(m.id)).length; return { done, total: rel.length, pct: Math.round((done / rel.length) * 100) };
+  }
+  function overallProgress() {
+    let done = 0, total = 0;
+    C.levels.forEach((l) => { const rel = relevantOf(l.id); total += rel.length; done += rel.filter((m) => passed(m.id)).length; });
+    return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
+  }
+  function nextModule() {
+    for (const l of C.levels) { if (!levelUnlocked(l.id)) continue; const rel = relevantOf(l.id); for (const m of rel) if (!passed(m.id)) return m; }
+    return null;
+  }
+  function nextCase() {
+    for (const c of C.cases) { if (!levelUnlocked(c.level)) continue; const r = S.cases[c.id]; if (!r || r.best < PASS) return c; }
+    return null;
+  }
+  function focusLabel() {
+    if (S.focus.all) return "Все юрисдикции · международный фокус";
+    if (!S.focus.ids.length) return "Юрисдикции не выбраны";
+    return S.focus.ids.map((id) => { const j = jurById(id); return j ? j.flag + " " + j.short : id; }).join(", ");
+  }
+  function statusBadge(id) {
+    const q = S.quiz[id];
+    if (q && q.best >= PASS) return '<span class="badge pass">✓ Пройден · ' + q.best + '%</span>';
+    if (q && q.attempts) return '<span class="badge fail">Тест · ' + q.best + '%</span>';
+    const rd = S.read[id]; if (rd && rd.length) return '<span class="badge prog">В процессе</span>';
+    return '<span class="badge new">Не начат</span>';
+  }
+
+  /* ---------- quiz / exam engine ---------- */
+  let Q = null;
+  function initQuiz(moduleId) {
+    const m = moduleById(moduleId); if (!m) return null;
+    return { mode: "quiz", id: moduleId, level: m.level, questions: m.quiz.map((x) => shuffleOpts(Object.assign({ from: m.title }, x))), idx: 0, answers: [], done: false };
+  }
+  function initExam(level) {
+    // Сначала вопросы экзаменационного банка уровня; если их меньше 12, добираем из тестов модулей.
+    const bank = shuffle(((C.exams && C.exams[level]) || []).map((x) => Object.assign({ from: "Экзамен" }, x)));
+    let extra = [];
+    coreOf(level).forEach((m) => m.quiz.forEach((x) => extra.push(Object.assign({ from: m.title }, x))));
+    let pool = bank.concat(shuffle(extra)).slice(0, 12).map(shuffleOpts);
+    return { mode: "exam", id: level, level, questions: pool, idx: 0, answers: [], done: false };
+  }
+  function renderQuiz() {
+    if (!Q) return '<div class="empty">Тест не инициализирован.</div>';
+    const total = Q.questions.length;
+    if (Q.done) return renderQuizResult();
+    const q = Q.questions[Q.idx];
+    const answered = Q.answers[Q.idx] != null;
+    let dots = "";
+    for (let i = 0; i < total; i++) {
+      let cls = "";
+      if (i < Q.idx) cls = Q.answers[i] === Q.questions[i].correct ? "ok" : "bad";
+      else if (i === Q.idx) cls = "cur";
+      dots += '<i class="' + cls + '"></i>';
+    }
+    let opts = "";
+    q.options.forEach((o, i) => {
+      let cls = "quiz-opt", dis = "";
+      if (answered) {
+        dis = "disabled";
+        if (Q.mode === "quiz") { if (i === q.correct) cls += " correct"; else if (i === Q.answers[Q.idx]) cls += " wrong"; else cls += " neutral"; }
+        else { if (i === Q.answers[Q.idx]) cls += " correct"; else cls += " neutral"; }
+      }
+      opts += '<button class="' + cls + '" ' + dis + ' data-action="quiz-answer" data-idx="' + i + '">' + esc(o) + "</button>";
+    });
+    let explain = "";
+    if (answered && Q.mode === "quiz") {
+      const ok = Q.answers[Q.idx] === q.correct;
+      explain = '<div class="quiz-explain ' + (ok ? "" : "bad") + '"><b>' + (ok ? "Верно. " : "Неверно. ") + "</b>" + esc(q.explain) + "</div>";
+    }
+    const nextLabel = Q.idx + 1 >= total ? "Завершить" : "Далее →";
+    const nextBtn = answered ? '<button class="btn" data-action="quiz-next">' + nextLabel + "</button>" : '<span class="muted small">Выберите ответ</span>';
+    const title = Q.mode === "exam" ? "Экзамен · " + levelById(Q.level).title : "Тест · " + moduleById(Q.id).title;
+    return '<div class="quiz-wrap"><div class="crumb"><a href="#/program">Программа</a> / ' + esc(title) + '</div>' +
+      '<div class="card"><div class="spread"><h2 class="mt0">' + esc(title) + '</h2><span class="badge">' + (Q.idx + 1) + " / " + total + '</span></div>' +
+      '<div class="quiz-progress">' + dots + "</div>" +
+      (Q.mode === "exam" ? '<p class="small muted">Экзамен: обратная связь после завершения. Порог — ' + PASS + "%.</p>" : "") +
+      '<div class="quiz-q">' + esc(q.q) + "</div>" +
+      '<div class="quiz-opts">' + opts + "</div>" + explain +
+      '<div class="lesson-nav"><span></span>' + nextBtn + "</div></div></div>";
+  }
+  function renderQuizResult() {
+    const total = Q.questions.length;
+    let ok = 0; Q.answers.forEach((a, i) => { if (a === Q.questions[i].correct) ok++; });
+    const pct = Math.round((ok / total) * 100);
+    const pass = pct >= PASS;
+    let review = "";
+    Q.questions.forEach((q, i) => {
+      const a = Q.answers[i]; const good = a === q.correct;
+      review += '<div class="review-item"><div class="q">' + (i + 1) + ". " + esc(q.q) + '</div>' +
+        '<div class="a ' + (good ? "ok" : "bad") + '">Ваш ответ: ' + esc(a != null ? q.options[a] : "—") + (good ? " ✓" : " ✗") + "</div>" +
+        (good ? "" : '<div class="a ok">Верно: ' + esc(q.options[q.correct]) + "</div>") +
+        '<div class="ex">' + esc(q.explain) + "</div></div>";
+    });
+    const back = Q.mode === "exam" ? "#/program" : "#/module/" + Q.id;
+    const retryAction = Q.mode === "exam" ? "exam-retry" : "quiz-retry";
+    return '<div class="quiz-wrap"><div class="card" style="text-align:center">' +
+      '<div class="result-ring ' + (pass ? "" : "fail") + '"><span class="pct">' + pct + '%</span><span class="lbl">' + ok + " / " + total + '</span></div>' +
+      "<h2>" + (pass ? (Q.mode === "exam" ? "Экзамен сдан 🎉" : "Тест пройден ✓") : "Пока не пройден") + "</h2>" +
+      '<p class="muted">' + (pass ? "Отличный результат. " : "Порог — " + PASS + "%. Разберите ошибки и попробуйте снова. ") + "</p>" +
+      '<div class="row" style="justify-content:center"><button class="btn" data-action="' + retryAction + '">Пройти ещё раз</button><a class="btn secondary" href="' + back + '">Назад</a></div>' +
+      '</div><h2>Разбор ответов</h2>' + review + "</div>";
+  }
+  function commitQuiz() {
+    const total = Q.questions.length; let ok = 0; Q.answers.forEach((a, i) => { if (a === Q.questions[i].correct) ok++; });
+    const pct = Math.round((ok / total) * 100);
+    if (Q.mode === "exam") {
+      const p = S.exam[Q.id] || { best: 0, attempts: 0 }; S.exam[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
+    } else {
+      const p = S.quiz[Q.id] || { best: 0, attempts: 0 }; S.quiz[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
+    }
+    save();
+  }
+
+  /* ---------- case engine ---------- */
+  let K = null;
+  function initCase(id) { const c = caseById(id); if (!c) return null; return { id, steps: c.steps.map(shuffleOpts), stepIdx: -1, answers: [], earned: 0, done: false, evTab: 0 }; }
+  function caseTotal(c) { return c.steps.reduce((s, x) => s + (x.points || 10), 0); }
+  function renderCase() {
+    const c = caseById(K.id); if (!c) return '<div class="empty">Кейс не найден.</div>';
+    const evTabs = c.evidence.map((e, i) => '<button class="ev-tab ' + (i === K.evTab ? "active" : "") + '" data-action="ev-tab" data-idx="' + i + '">' + esc(e.label) + "</button>").join("");
+    const evBody = c.evidence[K.evTab] ? c.evidence[K.evTab].html : "";
+    const evidence = '<div class="evidence-panel"><div class="ev-tabs">' + evTabs + '</div><div class="ev-body">' + evBody + "</div></div>";
+    let main;
+    if (K.stepIdx === -1) {
+      main = '<div class="card"><div class="crumb"><a href="#/cases">Кейсы</a> / ' + esc(c.title) + "</div>" +
+        '<h1>' + esc(c.title) + '</h1><div class="row mb0" style="margin:8px 0 16px"><span class="badge">' + esc(c.difficulty) + "</span>" +
+        '<span class="badge">' + levelById(c.level).icon + " " + esc(levelById(c.level).title) + "</span>" +
+        (c.jur || []).map((j) => { const jj = jurById(j); return jj ? '<span class="badge focus">' + jj.flag + " " + esc(jj.short) + "</span>" : ""; }).join("") + "</div>" +
+        '<div class="lesson-body">' + c.scenario + "</div>" +
+        '<div class="callout"><div class="callout-title">Как работать</div>Изучите улики справа (вкладки), затем начните расследование. Каждый шаг — решение с экспертной обратной связью. Данные вымышлены, это учебная симуляция.</div>' +
+        '<button class="btn lg" data-action="case-start">Начать расследование →</button></div>';
+    } else if (K.done) {
+      const total = caseTotal(c); const pct = Math.round((K.earned / total) * 100); const pass = pct >= PASS;
+      main = '<div class="card" style="text-align:center"><div class="result-ring ' + (pass ? "" : "fail") + '"><span class="pct">' + pct + '%</span><span class="lbl">' + K.earned + " / " + total + '</span></div>' +
+        "<h2>" + (pass ? "Расследование завершено ✓" : "Есть над чем работать") + "</h2>" +
+        '<p class="muted">' + (pass ? "Кейс решён. " : "Порог — " + PASS + "%. Разберите ошибки. ") + "</p>" +
+        '<div class="row" style="justify-content:center"><button class="btn" data-action="case-retry">Пройти ещё раз</button><a class="btn secondary" href="#/cases">К списку кейсов</a></div></div>' +
+        '<div class="card mt16"><div class="lesson-body">' + c.debrief + "</div></div>";
+    } else {
+      const st = K.steps[K.stepIdx]; const answered = K.answers[K.stepIdx] != null;
+      let opts = "";
+      st.options.forEach((o, i) => {
+        let cls = "quiz-opt", dis = "";
+        if (answered) { dis = "disabled"; if (i === st.correct) cls += " correct"; else if (i === K.answers[K.stepIdx]) cls += " wrong"; else cls += " neutral"; }
+        opts += '<button class="' + cls + '" ' + dis + ' data-action="case-answer" data-idx="' + i + '">' + esc(o) + "</button>";
+      });
+      let fb = "";
+      if (answered) { const ok = K.answers[K.stepIdx] === st.correct; fb = '<div class="quiz-explain ' + (ok ? "" : "bad") + '"><b>' + (ok ? "Верно (+" + (st.points || 10) + "). " : "Неверно. ") + "</b>" + esc(st.explain) + "</div>"; }
+      const nextLabel = K.stepIdx + 1 >= c.steps.length ? "Завершить и разобрать" : "Следующий шаг →";
+      const nextBtn = answered ? '<button class="btn" data-action="case-next">' + nextLabel + "</button>" : '<span class="muted small">Примите решение</span>';
+      main = '<div class="card step-card"><div class="crumb"><a href="#/cases">Кейсы</a> / ' + esc(c.title) + "</div>" +
+        '<div class="spread"><span class="step-num">Шаг ' + (K.stepIdx + 1) + " / " + c.steps.length + '</span><span class="case-score">Баллы: ' + K.earned + " / " + caseTotal(c) + "</span></div>" +
+        '<div class="quiz-q">' + esc(st.q) + "</div><div class=\"quiz-opts\">" + opts + "</div>" + fb +
+        '<div class="lesson-nav"><span></span>' + nextBtn + "</div></div>" +
+        '<div class="card mt16"><div class="small muted"><b>Сценарий:</b></div><div class="lesson-body small">' + c.scenario + "</div></div>";
+    }
+    return '<div class="case-layout"><div>' + main + "</div>" + evidence + "</div>";
+  }
+  function commitCase() {
+    const c = caseById(K.id); const total = caseTotal(c); const pct = Math.round((K.earned / total) * 100);
+    const p = S.cases[K.id] || { best: 0, attempts: 0 }; S.cases[K.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct }; save();
+  }
+
+  /* ---------- views ---------- */
+  function viewOnboarding() {
+    const chips = C.jurisdictions.map((j) => {
+      const sel = !S.focus.all && S.focus.ids.includes(j.id);
+      return '<div class="jur-chip ' + (sel ? "sel" : "") + '" data-action="toggle-jur" data-id="' + j.id + '"><span class="flag">' + j.flag + '</span><span><span class="nm">' + esc(j.name) + '</span><br><span class="rg">' + esc(j.short) + '</span></span><span class="tick">✓</span></div>';
+    }).join("");
+    return '<div class="onb"><div class="hero"><h1>VASP Compliance Academy</h1>' +
+      '<p class="muted">Обучение комплаенс-специалиста международного VASP: от нуля до уровня эксперта/Lead. Курсы по уровням, тесты с разбором, кейсы-расследования. Прогресс хранится локально в вашем браузере.</p></div>' +
+      '<div class="card"><h2 class="mt0">Выберите юрисдикционный фокус</h2>' +
+      '<p class="muted small">Можно выбрать одну, несколько или все. «Все» → упор на международные стандарты FATF. Фокус можно изменить в любой момент.</p>' +
+      '<div class="switch-row" data-action="toggle-all"><span class="switch ' + (S.focus.all ? "on" : "") + '"></span><b>Все юрисдикции / международный фокус</b></div>' +
+      '<div class="jur-grid mt16" style="' + (S.focus.all ? "opacity:.45;pointer-events:none" : "") + '">' + chips + "</div>" +
+      '<div class="switch-row" data-action="toggle-unlock"><span class="switch ' + (S.unlockAll ? "on" : "") + '"></span><span>Я уже опытный специалист — открыть все уровни сразу</span></div>' +
+      '<div class="onb-actions"><button class="btn lg" data-action="start">Начать обучение →</button></div>' +
+      '<p class="xs dim mt16">Контент учебный, основная редакция — начало 2025 г., ключевые изменения 2025–2026 гг. обновлены в 12.2026. Конкретные требования сверяйте с первоисточниками (ссылки в модулях юрисдикций).</p></div></div>';
+  }
+
+  function viewDashboard() {
+    const op = overallProgress();
+    const nm = nextModule(); const nc = nextCase();
+    const examsPassed = C.levels.filter((l) => levelCompleted(l.id)).length;
+    const casesSolved = C.cases.filter((c) => S.cases[c.id] && S.cases[c.id].best >= PASS).length;
+    const quizVals = Object.values(S.quiz); const avg = quizVals.length ? Math.round(quizVals.reduce((s, q) => s + q.best, 0) / quizVals.length) : 0;
+    const levels = C.levels.map((l) => {
+      const unlocked = levelUnlocked(l.id); const pr = levelProgress(l.id); const comp = levelCompleted(l.id);
+      return '<div class="card level-card ' + (unlocked ? "" : "locked") + '" style="--lc:' + l.color + '" ' + (unlocked ? 'data-action="open-level" data-id="' + l.id + '"' : "") + '>' +
+        '<div class="level-num">' + l.icon + " Уровень " + l.num + (comp ? " · ✓" : "") + (!unlocked ? " · 🔒" : "") + "</div>" +
+        "<h3>" + esc(l.title) + '</h3><div class="desc">' + esc(l.tagline) + "</div>" +
+        '<div class="pbar mt8"><i style="width:' + pr.pct + '%"></i></div>' +
+        '<div class="xs muted mt8">' + pr.done + " / " + pr.total + " модулей" + (comp ? " · экзамен сдан" : "") + "</div></div>";
+    }).join("");
+    const cont = nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
+    const caseCard = nc ? '<div class="card spread mt16"><div><div class="xs muted">Рекомендуемый кейс</div><b>🕵️ ' + esc(nc.title) + '</b><div class="xs muted">' + esc(nc.difficulty) + " · " + nc.steps.length + ' шагов</div></div><button class="btn secondary" data-action="open-case" data-id="' + nc.id + '">Расследовать →</button></div>' : "";
+    return '<div class="hero"><div class="spread"><div><h1>С возвращением 👋</h1><p class="muted mb0">Фокус: <b style="color:var(--accent)">' + esc(focusLabel()) + '</b> · <a href="#/focus">изменить</a></p></div>' +
+      '<div style="text-align:right"><div style="font-size:34px;font-weight:800;color:var(--accent)">' + op.pct + '%</div><div class="xs muted">общий прогресс<br>' + op.done + " / " + op.total + " модулей</div></div></div>" +
+      '<div class="pbar gold mt16"><i style="width:' + op.pct + '%"></i></div></div>' +
+      '<div class="grid g4"><div class="stat"><div class="v">' + op.done + '</div><div class="k">модулей пройдено</div></div><div class="stat"><div class="v">' + avg + '%</div><div class="k">средний балл тестов</div></div><div class="stat"><div class="v">' + casesSolved + " / " + C.cases.length + '</div><div class="k">кейсов решено</div></div><div class="stat"><div class="v">' + examsPassed + " / " + C.levels.length + '</div><div class="k">экзаменов сдано</div></div></div>' +
+      '<h2>Продолжить</h2>' + cont + caseCard +
+      '<h2>Уровни</h2><div class="grid g4">' + levels + "</div>" +
+      '<div class="callout mt24"><div class="callout-title">Как устроено обучение</div>Урок → тест (порог ' + PASS + '%) → экзамен уровня открывает следующий. Юрисдикционные модули подсвечиваются по вашему фокусу. Кейсы-расследования доступны с уровня «Специалист». На уровне «Эксперт» — блок поддержания знаний.</div>';
+  }
+
+  function viewProgram() {
+    let html = '<h1>Программа обучения</h1><p class="page-sub">Фокус: <b>' + esc(focusLabel()) + '</b> · <a href="#/focus">изменить</a>. Порог прохождения теста/экзамена — ' + PASS + "%.</p>";
+    C.levels.forEach((l) => {
+      const unlocked = levelUnlocked(l.id); const pr = levelProgress(l.id); const comp = levelCompleted(l.id);
+      html += '<div class="level-section" id="level-' + l.id + '"><div class="level-head" style="--lc:' + l.color + '"><span class="dot"></span><h2>' + l.icon + " " + esc(l.title) + '</h2><span class="meta">' + pr.done + "/" + pr.total + " модулей" + (comp ? " · экзамен ✓" : "") + (!unlocked ? " · 🔒 закрыт" : "") + "</span></div>";
+      if (!unlocked) {
+        const prev = C.levels.find((x) => x.num === l.num - 1);
+        html += '<div class="card muted small">Уровень откроется после сдачи экзамена «' + esc(prev ? prev.title : "") + '». Или включите режим эксперта в <a href="#/progress">прогрессе</a>.</div>';
+      } else {
+        html += '<div class="module-list">';
+        coreOf(l.id).forEach((m) => { html += moduleRow(m, false); });
+        focusOf(l.id).forEach((m) => { html += moduleRow(m, true); });
+        html += "</div>";
+        if (l.id === "specialist" && S.focus.all) {
+          html += '<details class="faq mt16"><summary>🌍 Юрисдикции — обзорный трек (' + C.jurisdictions.length + ' модулей, опционально)</summary><div class="module-list mt8">';
+          modulesOf("specialist").filter((m) => m.jur).forEach((m) => { html += moduleRow(m, false, true); });
+          html += "</div></details>";
+        } else if (l.id === "specialist" && !S.focus.all) {
+          const others = modulesOf("specialist").filter((m) => m.jur && !S.focus.ids.includes(m.jur));
+          if (others.length) { html += '<details class="faq mt16"><summary>Другие юрисдикции (' + others.length + ", опционально)</summary><div class=\"module-list mt8\">"; others.forEach((m) => { html += moduleRow(m, false, true); }); html += "</div></details>"; }
+        }
+        // exam card
+        const ex = S.exam[l.id];
+        if (examAvailable(l.id)) {
+          html += '<div class="card spread mt16" style="border-left:3px solid ' + l.color + '"><div><b>🎓 Экзамен уровня</b><div class="xs muted">12 случайных вопросов из экзаменационного банка: ситуации и расчёты, которых нет в тестах модулей. Порог ' + PASS + "%." + (ex ? " Лучший: " + ex.best + "%." : "") + (ex && ex.best >= PASS ? " Сдан ✓ — следующий уровень открыт." : "") + '</div></div><button class="btn" data-action="start-exam" data-id="' + l.id + '">' + (ex ? "Пересдать" : "Сдать экзамен") + "</button></div>";
+        } else {
+          const left = coreOf(l.id).filter((m) => !passed(m.id)).length;
+          html += '<div class="card mt16 muted small">🎓 Экзамен уровня откроется после прохождения всех основных модулей (осталось: ' + left + ").</div>";
+        }
+      }
+      html += "</div>";
+    });
+    return html;
+  }
+  function moduleRow(m, isFocus, optional) {
+    const j = m.jur ? jurById(m.jur) : null;
+    const ico = j ? j.flag : levelById(m.level).icon;
+    const sub = m.lessons.length + " урока · ~" + m.minutes + " мин · " + m.quiz.length + " вопросов";
+    return '<div class="module-row" data-action="open-module" data-id="' + m.id + '"><span class="m-ico">' + ico + '</span><span class="m-main"><span class="m-title">' + esc(m.title) + '</span><span class="m-sub">' + sub + (optional ? " · обзор" : "") + '</span></span><span class="m-side">' + (isFocus ? '<span class="badge focus">Ваш фокус</span>' : "") + statusBadge(m.id) + "</span></div>";
+  }
+
+  function viewModule(id) {
+    const m = moduleById(id); if (!m) return '<div class="empty">Модуль не найден.</div>';
+    const l = levelById(m.level); const j = m.jur ? jurById(m.jur) : null;
+    const read = S.read[id] || [];
+    const lessons = m.lessons.map((ls, i) => '<div class="lesson-list-item ' + (read.includes(i) ? "read" : "") + '" data-action="open-lesson" data-id="' + id + '" data-idx="' + i + '"><span class="check">✓</span><span><b>' + esc(ls.title) + '</b><div class="xs muted">Урок ' + (i + 1) + " / " + m.lessons.length + "</div></span></div>").join("");
+    const q = S.quiz[id];
+    const quizCard = '<div class="card spread mt16"><div><b>📝 Тест модуля</b><div class="xs muted">' + m.quiz.length + " вопросов · порог " + PASS + "% · обратная связь по каждому ответу." + (q ? " Лучший: " + q.best + "%, попыток: " + q.attempts + "." : "") + '</div></div><button class="btn" data-action="start-quiz" data-id="' + id + '">' + (q ? "Пройти ещё раз" : "Начать тест") + "</button></div>";
+    const jurFacts = j ? '<div class="card mt16"><b>' + j.flag + " " + esc(j.name) + '</b><div class="small muted mt8">' + esc(j.regulator) + '</div><div class="mt8"><a href="#/focus">Сравнение юрисдикций и источники →</a></div></div>' : "";
+    const rel = relevantOf(m.level); const idx = rel.findIndex((x) => x.id === id);
+    const prev = idx > 0 ? rel[idx - 1] : null; const next = idx < rel.length - 1 ? rel[idx + 1] : null;
+    const nav = '<div class="lesson-nav mt16">' + (prev ? '<button class="btn ghost sm" data-action="open-module" data-id="' + prev.id + '">← ' + esc(prev.title) + "</button>" : "<span></span>") + (next ? '<button class="btn ghost sm" data-action="open-module" data-id="' + next.id + '">' + esc(next.title) + " →</button>" : "<span></span>") + "</div>";
+    return '<div class="crumb"><a href="#/program">Программа</a> / ' + esc(l.title) + '</div><h1>' + esc(m.title) + '</h1>' +
+      '<div class="row" style="margin:8px 0 14px"><span class="badge" style="border-color:' + l.color + ';color:' + l.color + '">' + l.icon + " " + esc(l.title) + "</span>" +
+      (j ? '<span class="badge focus">' + j.flag + " " + esc(j.name) + "</span>" : '<span class="badge">Международное ядро</span>') +
+      '<span class="badge">~' + m.minutes + ' мин</span></div><p class="page-sub">' + esc(m.summary) + "</p>" +
+      "<h2>Уроки</h2>" + lessons + quizCard + jurFacts + nav;
+  }
+
+  function viewLesson(id, idx) {
+    const m = moduleById(id); if (!m) return '<div class="empty">Модуль не найден.</div>';
+    idx = Math.max(0, Math.min(m.lessons.length - 1, idx | 0));
+    if (!S.read[id]) S.read[id] = []; if (!S.read[id].includes(idx)) { S.read[id].push(idx); save(); }
+    const ls = m.lessons[idx];
+    const prevBtn = idx > 0 ? '<button class="btn ghost" data-action="open-lesson" data-id="' + id + '" data-idx="' + (idx - 1) + '">← Предыдущий</button>' : '<a class="btn ghost" href="#/module/' + id + '">← К модулю</a>';
+    const nextBtn = idx + 1 < m.lessons.length ? '<button class="btn" data-action="open-lesson" data-id="' + id + '" data-idx="' + (idx + 1) + '">Следующий урок →</button>' : '<button class="btn" data-action="start-quiz" data-id="' + id + '">Перейти к тесту →</button>';
+    return '<div class="lesson-wrap"><div class="crumb"><a href="#/program">Программа</a> / <a href="#/module/' + id + '">' + esc(m.title) + "</a> / Урок " + (idx + 1) + '</div>' +
+      '<h1>' + esc(ls.title) + '</h1><div class="xs muted mb0" style="margin-bottom:14px">' + esc(m.title) + " · урок " + (idx + 1) + " / " + m.lessons.length + '</div>' +
+      '<div class="lesson-card"><div class="lesson-body">' + ls.html + "</div></div>" +
+      '<div class="lesson-nav">' + prevBtn + nextBtn + "</div></div>";
+  }
+
+  function viewCases() {
+    let html = '<h1>Кейсы-расследования</h1><p class="page-sub">Симуляции из практики 2LoD: алерт, улики, пошаговые решения с экспертной обратной связью. Данные вымышлены. Порог — ' + PASS + "%.</p>";
+    html += '<div class="grid g2">';
+    C.cases.forEach((c) => {
+      const unlocked = levelUnlocked(c.level); const r = S.cases[c.id];
+      const flags = (c.jur || []).map((j) => { const jj = jurById(j); return jj ? jj.flag : ""; }).join(" ");
+      html += '<div class="card case-card ' + (unlocked ? "" : "locked") + '" ' + (unlocked ? 'data-action="open-case" data-id="' + c.id + '"' : "") + ' style="' + (unlocked ? "" : "opacity:.55;cursor:default") + '">' +
+        '<div class="spread"><b>🕵️ ' + esc(c.title) + '</b><span class="badge">' + esc(c.difficulty) + "</span></div>" +
+        '<div class="xs muted mt8">' + levelById(c.level).icon + " " + esc(levelById(c.level).title) + (flags ? " · " + flags : "") + " · " + c.steps.length + " шагов</div>" +
+        '<div class="mt8">' + c.tags.map((t) => '<span class="tag">' + esc(t) + "</span>").join("") + "</div>" +
+        '<div class="mt8">' + (!unlocked ? '<span class="badge lock">🔒 Откроется на уровне «' + esc(levelById(c.level).title) + '»</span>' : r && r.best >= PASS ? '<span class="badge pass">✓ Решён · ' + r.best + '%</span>' : r ? '<span class="badge fail">Лучший: ' + r.best + '%</span>' : '<span class="badge new">Не пройден</span>') + "</div></div>";
+    });
+    html += "</div>";
+    return html;
+  }
+
+  function viewFocus() {
+    const chips = C.jurisdictions.map((j) => {
+      const sel = !S.focus.all && S.focus.ids.includes(j.id);
+      return '<div class="jur-chip ' + (sel ? "sel" : "") + '" data-action="toggle-jur" data-id="' + j.id + '"><span class="flag">' + j.flag + '</span><span><span class="nm">' + esc(j.name) + '</span><br><span class="rg">' + esc(j.regulator.split(";")[0]) + '</span></span><span class="tick">✓</span></div>';
+    }).join("");
+    const rows = C.jurisdictions.map((j) => {
+      const hl = !S.focus.all && S.focus.ids.includes(j.id);
+      return "<tr class='" + (hl ? "hl" : "") + "'><td><b>" + j.flag + " " + esc(j.name) + "</b></td><td>" + esc(j.regulator) + "</td><td>" + esc(j.license) + "</td><td>" + esc(j.travelRule) + "</td><td>" + esc(j.fiu) + "</td></tr>";
+    }).join("");
+    const facts = (S.focus.all ? C.jurisdictions : C.jurisdictions.filter((j) => S.focus.ids.includes(j.id))).map((j) =>
+      '<div class="card"><b>' + j.flag + " " + esc(j.name) + '</b><ul class="small mt8">' + j.keyFacts.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul>" +
+      '<div class="xs muted mt8">Санкции: ' + esc(j.sanctions) + "</div>" +
+      '<div class="xs mt8 src-list"><b>Источники:</b><ul>' + j.sources.map((s) => '<li><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.name) + "</a></li>").join("") + "</ul></div>" +
+      '<div class="xs dim">Актуальность фактов: ' + esc(j.updated) + " · сверяйте с первоисточниками</div></div>").join("");
+    return '<h1>Юрисдикции и фокус</h1><p class="page-sub">Выберите фокус обучения. «Все» → международный трек (FATF). Выбор подсвечивает модули и кейсы.</p>' +
+      '<div class="card"><div class="switch-row" data-action="toggle-all"><span class="switch ' + (S.focus.all ? "on" : "") + '"></span><b>Все юрисдикции / международный фокус</b></div>' +
+      '<div class="jur-grid mt16" style="' + (S.focus.all ? "opacity:.45;pointer-events:none" : "") + '">' + chips + "</div>" +
+      '<div class="xs muted mt8">Текущий фокус: <b>' + esc(focusLabel()) + "</b>. Изменения сохраняются автоматически.</div></div>" +
+      '<h2>Сравнительная таблица</h2><div class="table-scroll"><table class="cmp-table"><tr><th>Юрисдикция</th><th>Регулятор</th><th>Лицензирование</th><th>Travel Rule</th><th>FIU</th></tr>' + rows + "</table></div>" +
+      '<h2>Ключевые факты и источники</h2><div class="grid g2">' + facts + "</div>" +
+      '<div class="callout warn mt24"><div class="callout-title">Актуальность</div>Основная редакция — начало 2025 г., ключевые изменения обновлены в 12.2026. Регулирование меняется: перед применением сверяйте актуальные редакции актов по ссылкам выше. Используйте horizon scanning (модуль «Поддержание знаний эксперта»).</div>';
+  }
+
+  function viewProgress() {
+    const op = overallProgress();
+    let levels = "";
+    C.levels.forEach((l) => {
+      const pr = levelProgress(l.id); const ex = S.exam[l.id];
+      levels += '<div class="card"><div class="spread"><b style="color:' + l.color + '">' + l.icon + " " + esc(l.title) + '</b><span class="badge">' + pr.done + "/" + pr.total + '</span></div><div class="pbar mt8"><i style="width:' + pr.pct + '%"></i></div>' +
+        '<div class="xs muted mt8">Экзамен: ' + (ex ? ex.best + "% (попыток: " + ex.attempts + ")" : "не сдавался") + (levelCompleted(l.id) ? " · ✓ сдан" : "") + "</div></div>";
+    });
+    let quizRows = "";
+    C.modules.forEach((m) => { const q = S.quiz[m.id]; if (!q) return; quizRows += "<tr><td>" + esc(m.title) + "</td><td>" + q.best + "%</td><td>" + q.attempts + "</td><td>" + (q.best >= PASS ? "✓" : "—") + "</td></tr>"; });
+    let caseRows = "";
+    C.cases.forEach((c) => { const r = S.cases[c.id]; if (!r) return; caseRows += "<tr><td>" + esc(c.title) + "</td><td>" + r.best + "%</td><td>" + r.attempts + "</td><td>" + (r.best >= PASS ? "✓" : "—") + "</td></tr>"; });
+    return '<h1>Прогресс и настройки</h1><p class="page-sub">Общий прогресс: <b>' + op.pct + "%</b> (" + op.done + "/" + op.total + ' модулей). Прогресс хранится локально в этом браузере.</p>' +
+      '<div class="grid g2">' + levels + "</div>" +
+      '<div class="card mt16"><div class="switch-row" data-action="toggle-unlock"><span class="switch ' + (S.unlockAll ? "on" : "") + '"></span><span>Режим эксперта: открыть все уровни без экзаменов</span></div></div>' +
+      '<h2>Результаты тестов</h2>' + (quizRows ? '<div class="table-scroll"><table class="cmp-table"><tr><th>Модуль</th><th>Лучший</th><th>Попыток</th><th>Пройден</th></tr>' + quizRows + "</table></div>" : '<div class="empty">Пока нет результатов.</div>') +
+      '<h2>Результаты кейсов</h2>' + (caseRows ? '<div class="table-scroll"><table class="cmp-table"><tr><th>Кейс</th><th>Лучший</th><th>Попыток</th><th>Решён</th></tr>' + caseRows + "</table></div>" : '<div class="empty">Пока нет результатов.</div>') +
+      '<h2>Данные</h2><div class="card"><div class="row">' +
+      '<button class="btn secondary" data-action="export">⬇ Экспорт прогресса (JSON)</button>' +
+      '<button class="btn secondary" data-action="import-trigger">⬆ Импорт прогресса</button>' +
+      '<button class="btn danger" data-action="reset">Сбросить всё</button>' +
+      '<input type="file" id="import-file" accept="application/json" style="display:none">' +
+      '</div><p class="xs muted mt8">Экспорт — резервная копия или перенос между браузерами. Импорт заменит текущий прогресс.</p></div>' +
+      '<div class="callout mt24"><div class="callout-title">О контенте</div>VASP Compliance Academy — учебное приложение. Контент отражает состояние регулирования на начало 2025 г. с обновлением ключевых изменений в 12.2026 и не является юридической консультацией. Конкретные пороги, сроки и статусы актов меняются — сверяйте с первоисточниками (ссылки в модулях юрисдикций). Кейсы и данные вымышлены.</div>';
+  }
+
+  /* ---------- router ---------- */
+  let lastRoute = "";
+  function render() {
+    if (!S.onboarded) { $("#app").innerHTML = viewOnboarding(); setNav(""); updateFocusChip(); return; }
+    const h = location.hash || "#/dashboard";
+    const parts = h.replace(/^#\//, "").split("/");
+    const route = parts[0]; const arg = parts[1]; const arg2 = parts[2];
+    let html = "", nav = route;
+    switch (route) {
+      case "program": html = viewProgram(); break;
+      case "module": html = viewModule(arg); nav = "program"; break;
+      case "lesson": html = viewLesson(arg, parseInt(arg2, 10) || 0); nav = "program"; break;
+      case "quiz": if (!Q || Q.mode !== "quiz" || Q.id !== arg) Q = initQuiz(arg); html = Q ? renderQuiz() : '<div class="empty">Модуль не найден.</div>'; nav = "program"; break;
+      case "exam": if (!Q || Q.mode !== "exam" || Q.id !== arg) Q = initExam(arg); html = Q ? renderQuiz() : '<div class="empty">Уровень не найден.</div>'; nav = "program"; break;
+      case "cases": html = viewCases(); break;
+      case "case": if (!K || K.id !== arg) K = initCase(arg); html = K ? renderCase() : '<div class="empty">Кейс не найден.</div>'; nav = "cases"; break;
+      case "focus": html = viewFocus(); break;
+      case "progress": html = viewProgress(); break;
+      default: html = viewDashboard(); nav = "dashboard";
+    }
+    $("#app").innerHTML = html;
+    setNav(nav); updateFocusChip();
+    const routeKey = route + "/" + (arg || "");
+    if (routeKey !== lastRoute) { window.scrollTo(0, 0); lastRoute = routeKey; }
+  }
+  function setNav(active) { document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === active)); }
+  function updateFocusChip() { const el = $("#focus-chip"); if (el) el.innerHTML = "Фокус: <b>" + esc(focusLabel()) + "</b>"; }
+
+  /* ---------- actions ---------- */
+  function toggleJur(id) {
+    if (S.focus.all) { S.focus.all = false; S.focus.ids = [id]; }
+    else { const i = S.focus.ids.indexOf(id); if (i >= 0) S.focus.ids.splice(i, 1); else S.focus.ids.push(id); if (!S.focus.ids.length) S.focus.all = true; }
+    save(); render();
+  }
+  function toggleAll() { S.focus.all = !S.focus.all; if (S.focus.all) S.focus.ids = []; save(); render(); }
+  function toggleUnlock() { S.unlockAll = !S.unlockAll; save(); render(); toast(S.unlockAll ? "Все уровни открыты" : "Уровни открываются экзаменами"); }
+
+  document.addEventListener("click", function (e) {
+    const t = e.target.closest("[data-action]"); if (!t) return;
+    const a = t.dataset.action, id = t.dataset.id, idx = parseInt(t.dataset.idx, 10);
+    switch (a) {
+      case "toggle-jur": toggleJur(id); break;
+      case "toggle-all": toggleAll(); break;
+      case "toggle-unlock": toggleUnlock(); break;
+      case "start": S.onboarded = true; save(); go("#/dashboard"); toast("Добро пожаловать в академию!"); break;
+      case "open-module": go("#/module/" + id); break;
+      case "open-level": go("#/program"); setTimeout(() => { const el = document.getElementById("level-" + id); if (el) el.scrollIntoView({ behavior: "smooth" }); }, 60); break;
+      case "open-lesson": go("#/lesson/" + id + "/" + idx); break;
+      case "start-quiz": Q = initQuiz(id); go("#/quiz/" + id); break;
+      case "quiz-answer": if (Q && Q.answers[Q.idx] == null) { Q.answers[Q.idx] = idx; render(); } break;
+      case "quiz-next": if (Q) { if (Q.idx + 1 >= Q.questions.length) { Q.done = true; commitQuiz(); } else Q.idx++; render(); } break;
+      case "quiz-retry": Q = initQuiz(Q.id); render(); break;
+      case "start-exam": Q = initExam(id); go("#/exam/" + id); break;
+      case "exam-retry": Q = initExam(Q.id); render(); break;
+      case "open-case": K = initCase(id); go("#/case/" + id); break;
+      case "case-start": if (K) { K.stepIdx = 0; render(); } break;
+      case "case-answer": if (K && K.answers[K.stepIdx] == null) { K.answers[K.stepIdx] = idx; const c = caseById(K.id); const st = K.steps[K.stepIdx]; if (idx === st.correct) K.earned += (st.points || 10); render(); } break;
+      case "case-next": if (K) { const c = caseById(K.id); if (K.stepIdx + 1 >= c.steps.length) { K.done = true; commitCase(); } else K.stepIdx++; render(); } break;
+      case "case-retry": K = initCase(K.id); render(); break;
+      case "ev-tab": if (K) { K.evTab = idx; render(); } break;
+      case "export": doExport(); break;
+      case "import-trigger": { const f = $("#import-file"); if (f) f.click(); break; }
+      case "reset": if (confirm("Сбросить весь прогресс? Это действие необратимо.")) { S = defaultState(); save(); go("#/dashboard"); render(); toast("Прогресс сброшен"); } break;
+    }
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target && e.target.id === "import-file") {
+      const file = e.target.files[0]; if (!file) return;
+      const rd = new FileReader();
+      rd.onload = function () { try { const p = JSON.parse(rd.result); if (p && p.v === 1) { S = Object.assign(defaultState(), p); save(); render(); toast("Прогресс импортирован"); } else toast("Неверный формат файла"); } catch (err) { toast("Ошибка чтения файла"); } };
+      rd.readAsText(file); e.target.value = "";
+    }
+  });
+  function doExport() {
+    const blob = new Blob([JSON.stringify(S, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob); const a = document.createElement("a");
+    a.href = url; a.download = "vasp-academy-progress.json"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); toast("Прогресс экспортирован");
+  }
+
+  window.addEventListener("hashchange", render);
+  render();
+})();
