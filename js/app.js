@@ -28,6 +28,8 @@
   function levelById(id) { return C.levels.find((l) => l.id === id); }
   function moduleById(id) { return C.modules.find((m) => m.id === id); }
   function caseById(id) { return C.cases.find((c) => c.id === id); }
+  function isRead(id, idx) { return !!(S.read[id] && S.read[id].includes(idx)); }
+  function markRead(id, idx) { if (!S.read[id]) S.read[id] = []; if (!S.read[id].includes(idx)) { S.read[id].push(idx); save(); } }
   function jurById(id) { return C.jurisdictions.find((j) => j.id === id); }
   function modulesOf(level) { return C.modules.filter((m) => m.level === level); }
   function coreOf(level) { return modulesOf(level).filter((m) => !m.jur); }
@@ -311,12 +313,14 @@
   function viewLesson(id, idx) {
     const m = moduleById(id); if (!m) return '<div class="empty">Модуль не найден.</div>';
     idx = Math.max(0, Math.min(m.lessons.length - 1, idx | 0));
-    if (!S.read[id]) S.read[id] = []; if (!S.read[id].includes(idx)) { S.read[id].push(idx); save(); }
+    // Урок не отмечается прочитанным при открытии: только кнопкой «Следующий урок» / «Перейти к тесту»
+    // или выбором «Урок прочитан» во всплывающем окне при уходе со страницы.
     const ls = m.lessons[idx];
     const prevBtn = idx > 0 ? '<button class="btn ghost" data-action="open-lesson" data-id="' + id + '" data-idx="' + (idx - 1) + '">← Предыдущий</button>' : '<a class="btn ghost" href="#/module/' + id + '">← К модулю</a>';
-    const nextBtn = idx + 1 < m.lessons.length ? '<button class="btn" data-action="open-lesson" data-id="' + id + '" data-idx="' + (idx + 1) + '">Следующий урок →</button>' : '<button class="btn" data-action="start-quiz" data-id="' + id + '">Перейти к тесту →</button>';
+    const nextBtn = idx + 1 < m.lessons.length ? '<button class="btn" data-action="lesson-next" data-id="' + id + '" data-idx="' + idx + '">Следующий урок →</button>' : '<button class="btn" data-action="lesson-to-quiz" data-id="' + id + '" data-idx="' + idx + '">Перейти к тесту →</button>';
+    const readMark = isRead(id, idx) ? ' · <span class="read-mark">✓ прочитан</span>' : "";
     return '<div class="lesson-wrap"><div class="crumb"><a href="#/program">Программа</a> / <a href="#/module/' + id + '">' + esc(m.title) + "</a> / Урок " + (idx + 1) + '</div>' +
-      '<h1>' + esc(ls.title) + '</h1><div class="xs muted mb0" style="margin-bottom:14px">' + esc(m.title) + " · урок " + (idx + 1) + " / " + m.lessons.length + '</div>' +
+      '<h1>' + esc(ls.title) + '</h1><div class="xs muted mb0" style="margin-bottom:14px">' + esc(m.title) + " · урок " + (idx + 1) + " / " + m.lessons.length + readMark + '</div>' +
       '<div class="lesson-card"><div class="lesson-body">' + ls.html + "</div></div>" +
       '<div class="lesson-nav">' + prevBtn + nextBtn + "</div></div>";
   }
@@ -423,6 +427,63 @@
   function toggleAll() { S.focus.all = !S.focus.all; if (S.focus.all) S.focus.ids = []; save(); render(); }
   function toggleUnlock() { S.unlockAll = !S.unlockAll; save(); render(); toast(S.unlockAll ? "Все уровни открыты" : "Уровни открываются экзаменами"); }
 
+  /* ---------- уход с непрочитанного урока ---------- */
+  // Если урок не отмечен прочитанным и пользователь уходит со страницы (к модулю, в программу,
+  // в другой раздел), показываем окно: «Урок прочитан» / «Вернусь позже» / «Остаться».
+  const LEAVE_ACTIONS = ["open-module", "open-level", "open-case", "start-quiz", "start-exam"];
+  let leaveBypass = false, leaveResume = null, leaveLesson = null;
+  function currentLesson() {
+    const p = (location.hash || "").replace(/^#\//, "").split("/");
+    if (p[0] !== "lesson") return null;
+    const m = moduleById(p[1]); if (!m) return null;
+    const idx = Math.max(0, Math.min(m.lessons.length - 1, parseInt(p[2], 10) || 0));
+    return { id: p[1], idx: idx, title: m.lessons[idx].title };
+  }
+  function openLeaveModal(lesson, resume) {
+    leaveLesson = lesson; leaveResume = resume;
+    let el = $("#leave-modal");
+    if (!el) { el = document.createElement("div"); el.id = "leave-modal"; el.className = "modal-backdrop"; document.body.appendChild(el); }
+    el.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="leave-title">' +
+      '<h3 id="leave-title" class="mt0">Кажется, вы не закончили урок</h3>' +
+      '<p class="muted">«' + esc(lesson.title) + '» ещё не отмечен прочитанным. В прогрессе модуля учитываются только прочитанные уроки.</p>' +
+      '<div class="modal-actions">' +
+      '<button class="btn" data-leave="read">✓ Урок прочитан</button>' +
+      '<button class="btn secondary" data-leave="later">Вернусь позже</button>' +
+      '<button class="btn ghost" data-leave="stay">Остаться в уроке</button>' +
+      "</div></div>";
+    el.classList.add("show");
+    const first = el.querySelector("[data-leave=read]"); if (first) first.focus();
+  }
+  function closeLeaveModal(choice) {
+    const el = $("#leave-modal"); if (el) el.classList.remove("show");
+    const resume = leaveResume, lesson = leaveLesson; leaveResume = null; leaveLesson = null;
+    if (choice === "stay" || !resume) return;
+    if (choice === "read" && lesson) { markRead(lesson.id, lesson.idx); toast("Урок отмечен прочитанным"); }
+    leaveBypass = true; try { resume(); } finally { leaveBypass = false; }
+  }
+  document.addEventListener("click", function (e) {
+    const modal = e.target.closest("#leave-modal");
+    if (modal) {
+      const b = e.target.closest("[data-leave]");
+      if (b) closeLeaveModal(b.dataset.leave);
+      else if (e.target === modal) closeLeaveModal("stay");
+      e.preventDefault(); e.stopImmediatePropagation(); return;
+    }
+    if (leaveBypass) return;
+    const cur = currentLesson(); if (!cur || isRead(cur.id, cur.idx)) return;
+    const act = e.target.closest("[data-action]");
+    const link = e.target.closest('a[href^="#"]');
+    let resume = null;
+    if (act && LEAVE_ACTIONS.includes(act.dataset.action)) resume = () => act.click();
+    else if (link && !act) { const href = link.getAttribute("href"); if (href && href !== location.hash) resume = () => go(href); }
+    if (!resume) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    openLeaveModal(cur, resume);
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("#leave-modal.show")) closeLeaveModal("stay");
+  });
+
   document.addEventListener("click", function (e) {
     const t = e.target.closest("[data-action]"); if (!t) return;
     const a = t.dataset.action, id = t.dataset.id, idx = parseInt(t.dataset.idx, 10);
@@ -434,6 +495,8 @@
       case "open-module": go("#/module/" + id); break;
       case "open-level": go("#/program"); setTimeout(() => { const el = document.getElementById("level-" + id); if (el) el.scrollIntoView({ behavior: "smooth" }); }, 60); break;
       case "open-lesson": go("#/lesson/" + id + "/" + idx); break;
+      case "lesson-next": markRead(id, idx); go("#/lesson/" + id + "/" + (idx + 1)); break;
+      case "lesson-to-quiz": markRead(id, idx); Q = initQuiz(id); go("#/quiz/" + id); break;
       case "start-quiz": Q = initQuiz(id); go("#/quiz/" + id); break;
       case "quiz-answer": if (Q && Q.answers[Q.idx] == null) { Q.answers[Q.idx] = idx; render(); } break;
       case "quiz-next": if (Q) { if (Q.idx + 1 >= Q.questions.length) { Q.done = true; commitQuiz(); } else Q.idx++; render(); } break;
