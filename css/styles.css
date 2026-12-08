@@ -249,3 +249,13 @@ details.faq p{font-size:13.5px;color:var(--muted)}
   .lesson-card{padding:20px 18px}
   .hero{padding:20px}
 }
+
+/* окно «Кажется, вы не закончили урок» */
+.modal-backdrop{position:fixed;inset:0;background:rgba(3,8,18,.72);display:none;align-items:center;justify-content:center;padding:20px;z-index:1000}
+.modal-backdrop.show{display:flex}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px;max-width:460px;width:100%}
+.modal h3{font-size:18px;margin-bottom:8px}
+.modal p{margin:0 0 18px}
+.modal-actions{display:flex;flex-wrap:wrap;gap:10px}
+.modal-actions .btn{flex:1 1 auto}
+.read-mark{color:var(--green)}
