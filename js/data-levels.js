@@ -48,7 +48,7 @@ CONTENT.jurisdictions = [
       "VASP = MSB (money services business) по FinCEN; регистрация обновляется каждые 2 года",
       "Tornado Cash: санкции OFAC 08.2022 → судебное оспаривание (Van Loon v. Treasury, 2024) → снятие с SDN в 2025; урок о санкциях против смарт-контрактов",
       "Garantex: санкции OFAC (2022), инфраструктура изъята в марте 2025 (США + Europol)",
-      "FinCEN proposed rule (2023): CVC mixing как primary money laundering concern",
+      "FinCEN proposed rule (2023) о CVC mixing как primary money laundering concern отозван 06.10.2026 вместе с правилом о некастодиальных кошельках",
       "Записи BSA — 5 лет, записи OFAC — 10 лет; tipping off запрещён",
       "2025: SEC прекратила ряд дел против бирж, но уголовные дела продолжаются (Samourai — 5 и 4 года; Шторм — осуждён по одной статье, повторный процесс 04.2027)",
       "FinCEN §311: Huione Group отрезана от финсистемы США (с 17.11.2025)"
