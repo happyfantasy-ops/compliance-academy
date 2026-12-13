@@ -4,6 +4,32 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VASP Compliance Academy</title>
+<script id="boot">
+window.APP_VERSION = "ffc9cc26da";
+(function () {
+  if (location.protocol === "file:") return;
+  // Если на сервере уже новая версия, а браузер показал старую из кэша, перезагрузить в обход кэша.
+  fetch("version.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d && d.v && d.v !== window.APP_VERSION && sessionStorage.getItem("reloadedFor") !== d.v) {
+      sessionStorage.setItem("reloadedFor", d.v);
+      location.replace(location.pathname + "?v=" + d.v + location.hash);
+    }
+  }).catch(function () {});
+  // Анонимный счётчик посещений GoatCounter (без cookies), только на опубликованном сайте.
+  if (location.hostname !== "happyfantasy-ops.github.io") return;
+  window.goatcounter = { no_onload: true };
+  function send() {
+    var g = window.goatcounter;
+    if (g && g.count) g.count({ path: location.hash.replace(/^#/, "") || "/" });
+  }
+  var s = document.createElement("script");
+  s.async = true; s.src = "https://gc.zgo.at/count.js";
+  s.setAttribute("data-goatcounter", "https://vasp-academy.goatcounter.com/count");
+  s.onload = send;
+  document.head.appendChild(s);
+  window.addEventListener("hashchange", send);
+})();
+</script>
 <style>
 /* ===== VASP Compliance Academy — dark fintech theme ===== */
 :root{

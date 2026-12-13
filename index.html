@@ -4,7 +4,33 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VASP Compliance Academy</title>
-<link rel="stylesheet" href="css/styles.css">
+<script id="boot">
+window.APP_VERSION = "ffc9cc26da";
+(function () {
+  if (location.protocol === "file:") return;
+  // Если на сервере уже новая версия, а браузер показал старую из кэша, перезагрузить в обход кэша.
+  fetch("version.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d && d.v && d.v !== window.APP_VERSION && sessionStorage.getItem("reloadedFor") !== d.v) {
+      sessionStorage.setItem("reloadedFor", d.v);
+      location.replace(location.pathname + "?v=" + d.v + location.hash);
+    }
+  }).catch(function () {});
+  // Анонимный счётчик посещений GoatCounter (без cookies), только на опубликованном сайте.
+  if (location.hostname !== "happyfantasy-ops.github.io") return;
+  window.goatcounter = { no_onload: true };
+  function send() {
+    var g = window.goatcounter;
+    if (g && g.count) g.count({ path: location.hash.replace(/^#/, "") || "/" });
+  }
+  var s = document.createElement("script");
+  s.async = true; s.src = "https://gc.zgo.at/count.js";
+  s.setAttribute("data-goatcounter", "https://vasp-academy.goatcounter.com/count");
+  s.onload = send;
+  document.head.appendChild(s);
+  window.addEventListener("hashchange", send);
+})();
+</script>
+<link rel="stylesheet" href="css/styles.css?v=ffc9cc26da">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 28 7v9c0 8-5.5 12.5-12 14C9.5 28.5 4 24 4 16V7z' fill='%232dd4bf'/%3E%3Cpath d='M11 16l3.5 3.5L21 13' stroke='%230b1220' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -32,32 +58,32 @@
   </main>
 </div>
 <div id="toast"></div>
-<script src="js/data-levels.js"></script>
-<script src="js/data-foundation.js"></script>
-<script src="js/data-specialist.js"></script>
-<script src="js/data-senior.js"></script>
-<script src="js/data-expert.js"></script>
-<script src="js/data-jur-1.js"></script>
-<script src="js/data-jur-2.js"></script>
-<script src="js/data-cases-1.js"></script>
-<script src="js/data-cases-2.js"></script>
-<script src="js/data-modules-2026.js"></script>
-  <script src="js/data-modules-2026b.js"></script>
-  <script src="js/data-crypto-btc.js"></script>
-  <script src="js/data-crypto-eth.js"></script>
-  <script src="js/data-crypto-web3.js"></script>
-  <script src="js/data-crypto-services.js"></script>
-  <script src="js/data-crypto-illicit.js"></script>
-  <script src="js/data-crypto-analytics.js"></script>
-  <script src="js/data-crypto-compliance.js"></script>
-  <script src="js/data-crypto-public.js"></script>
-  <script src="js/data-cca.js"></script>
-  <script src="js/data-infosec.js"></script>
-  <script src="js/data-defi-1.js"></script>
-  <script src="js/data-defi-2.js"></script>
-  <script src="js/data-classic.js"></script>
-<script src="js/data-groups.js"></script>
-<script src="js/data-exams.js"></script>
-<script src="js/app.js"></script>
+<script src="js/data-levels.js?v=ffc9cc26da"></script>
+<script src="js/data-foundation.js?v=ffc9cc26da"></script>
+<script src="js/data-specialist.js?v=ffc9cc26da"></script>
+<script src="js/data-senior.js?v=ffc9cc26da"></script>
+<script src="js/data-expert.js?v=ffc9cc26da"></script>
+<script src="js/data-jur-1.js?v=ffc9cc26da"></script>
+<script src="js/data-jur-2.js?v=ffc9cc26da"></script>
+<script src="js/data-cases-1.js?v=ffc9cc26da"></script>
+<script src="js/data-cases-2.js?v=ffc9cc26da"></script>
+<script src="js/data-modules-2026.js?v=ffc9cc26da"></script>
+  <script src="js/data-modules-2026b.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-btc.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-eth.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-web3.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-services.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-illicit.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-analytics.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-compliance.js?v=ffc9cc26da"></script>
+  <script src="js/data-crypto-public.js?v=ffc9cc26da"></script>
+  <script src="js/data-cca.js?v=ffc9cc26da"></script>
+  <script src="js/data-infosec.js?v=ffc9cc26da"></script>
+  <script src="js/data-defi-1.js?v=ffc9cc26da"></script>
+  <script src="js/data-defi-2.js?v=ffc9cc26da"></script>
+  <script src="js/data-classic.js?v=ffc9cc26da"></script>
+<script src="js/data-groups.js?v=ffc9cc26da"></script>
+<script src="js/data-exams.js?v=ffc9cc26da"></script>
+<script src="js/app.js?v=ffc9cc26da"></script>
 </body>
 </html>
