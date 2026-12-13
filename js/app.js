@@ -34,6 +34,18 @@
   function modulesOf(level) { return C.modules.filter((m) => m.level === level); }
   function coreOf(level) { return modulesOf(level).filter((m) => !m.jur); }
   function focusOf(level) { if (S.focus.all) return []; return modulesOf(level).filter((m) => m.jur && S.focus.ids.includes(m.jur)); }
+  function groupsOf(level) {
+    const core = coreOf(level); const used = new Set(); const out = [];
+    ((C.groups && C.groups[level]) || []).forEach((g) => {
+      const mods = g.modules.map((id) => core.find((m) => m.id === id)).filter(Boolean);
+      mods.forEach((m) => used.add(m.id)); if (mods.length) out.push({ id: g.id, icon: g.icon, title: g.title, mods });
+    });
+    const rest = core.filter((m) => !used.has(m.id));
+    if (rest.length) out.push({ id: level + "-other", icon: "📂", title: out.length ? "Другое" : "Модули", mods: rest });
+    return out;
+  }
+  function plural(n, one, few, many) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; }
+  function groupOfModule(m) { return groupsOf(m.level).find((g) => g.mods.some((x) => x.id === m.id)); }
   function relevantOf(level) { return coreOf(level).concat(focusOf(level)); }
   function passed(id) { return (S.quiz[id] && S.quiz[id].best >= PASS); }
   function coreAllPassed(level) { return coreOf(level).every((m) => passed(m.id)); }
@@ -240,7 +252,7 @@
         '<div class="pbar mt8"><i style="width:' + pr.pct + '%"></i></div>' +
         '<div class="xs muted mt8">' + pr.done + " / " + pr.total + " модулей" + (comp ? " · экзамен сдан" : "") + "</div></div>";
     }).join("");
-    const cont = nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
+    const cont = nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + (groupOfModule(nm) && !nm.jur ? " · " + esc(groupOfModule(nm).title) : "") + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
     const caseCard = nc ? '<div class="card spread mt16"><div><div class="xs muted">Рекомендуемый кейс</div><b>🕵️ ' + esc(nc.title) + '</b><div class="xs muted">' + esc(nc.difficulty) + " · " + nc.steps.length + ' шагов</div></div><button class="btn secondary" data-action="open-case" data-id="' + nc.id + '">Расследовать →</button></div>' : "";
     return '<div class="hero"><div class="spread"><div><h1>С возвращением 👋</h1><p class="muted mb0">Фокус: <b style="color:var(--accent)">' + esc(focusLabel()) + '</b> · <a href="#/focus">изменить</a></p></div>' +
       '<div style="text-align:right"><div style="font-size:34px;font-weight:800;color:var(--accent)">' + op.pct + '%</div><div class="xs muted">общий прогресс<br>' + op.done + " / " + op.total + " модулей</div></div></div>" +
@@ -260,10 +272,16 @@
         const prev = C.levels.find((x) => x.num === l.num - 1);
         html += '<div class="card muted small">Уровень откроется после сдачи экзамена «' + esc(prev ? prev.title : "") + '». Или включите режим эксперта в <a href="#/progress">прогрессе</a>.</div>';
       } else {
-        html += '<div class="module-list">';
-        coreOf(l.id).forEach((m) => { html += moduleRow(m, false); });
-        focusOf(l.id).forEach((m) => { html += moduleRow(m, true); });
-        html += "</div>";
+        const gs = groupsOf(l.id); const cur = gs.find((g) => g.mods.some((m) => !passed(m.id)));
+        gs.forEach((g, i) => {
+          const done = g.mods.filter((m) => passed(m.id)).length; const all = done === g.mods.length;
+          const mins = g.mods.reduce((s, m) => s + (m.minutes || 0), 0);
+          html += '<details class="mgroup' + (all ? " done" : "") + '"' + (g === cur ? " open" : "") + '><summary><span class="g-num">' + (i + 1) + '</span><span class="g-main"><span class="g-title">' + g.icon + " " + esc(g.title) + '</span><span class="g-sub">' + g.mods.length + " " + plural(g.mods.length, "модуль", "модуля", "модулей") + " · ~" + String(Math.round(mins / 6) / 10).replace(".", ",") + ' ч</span></span><span class="g-meta">' + (all ? '<span class="badge pass">✓ пройдено</span>' : done + " / " + g.mods.length) + '</span></summary><div class="pbar"><i style="width:' + Math.round((done / g.mods.length) * 100) + '%;background:' + l.color + '"></i></div><div class="module-list mt8">';
+          g.mods.forEach((m) => { html += moduleRow(m, false); });
+          html += "</div></details>";
+        });
+        const fo = focusOf(l.id);
+        if (fo.length) { html += '<div class="module-list mt8">'; fo.forEach((m) => { html += moduleRow(m, true); }); html += "</div>"; }
         if (l.id === "specialist" && S.focus.all) {
           html += '<details class="faq mt16"><summary>🌍 Юрисдикции — обзорный трек (' + C.jurisdictions.length + ' модулей, опционально)</summary><div class="module-list mt8">';
           modulesOf("specialist").filter((m) => m.jur).forEach((m) => { html += moduleRow(m, false, true); });

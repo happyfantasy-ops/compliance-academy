@@ -138,6 +138,19 @@ h3{font-size:16px;margin:20px 0 8px}
 .level-head h2{margin:0;font-size:18px}
 .level-head .meta{font-size:12.5px;color:var(--muted)}
 .module-list{display:flex;flex-direction:column;gap:8px}
+details.mgroup{border:1px solid var(--line);border-radius:var(--radius-s);background:var(--card);margin-bottom:10px;padding:0 14px}
+details.mgroup>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:12px 0}
+details.mgroup>summary::-webkit-details-marker{display:none}
+details.mgroup>summary::after{content:"▸";color:var(--dim);transition:transform .2s}
+details.mgroup[open]>summary::after{transform:rotate(90deg)}
+details.mgroup .g-num{width:26px;height:26px;flex:0 0 26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;background:var(--card2);color:var(--muted);border:1px solid var(--line)}
+details.mgroup.done .g-num{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.4);color:var(--green)}
+details.mgroup .g-main{flex:1;display:flex;flex-direction:column;min-width:0}
+details.mgroup .g-title{font-weight:600;font-size:15px}
+details.mgroup .g-sub{font-size:12px;color:var(--muted)}
+details.mgroup .g-meta{font-size:12.5px;color:var(--muted);white-space:nowrap}
+details.mgroup>.pbar{height:4px;margin-bottom:4px}
+details.mgroup[open]{padding-bottom:14px}
 
 /* ===== lesson ===== */
 .lesson-wrap{max-width:820px}
@@ -9858,6 +9871,64 @@ window.CONTENT = window.CONTENT || { levels: [], jurisdictions: [], modules: [],
 })();
 </script>
 <script>
+/* Тематические группы модулей внутри уровней.
+   Порядок групп и модулей в них задаёт порядок прохождения.
+   Новый модуль нужно добавить в подходящую группу; не попавший ни в одну группу
+   основной модуль покажется в группе «Другое» в конце уровня.
+   Модули юрисдикций (jur) в группы не входят — у них свой трек. */
+CONTENT.groups = {
+  foundation: [
+    { id: "f-g-aml", icon: "📘", title: "Основы AML/CFT",
+      modules: ["f-vasp", "f-aml", "f-kyc", "f-sanctions", "f-3lod", "f-crypto-reg-evolution"] },
+    { id: "f-g-btc", icon: "₿", title: "Bitcoin",
+      modules: ["f-btc-history", "f-btc-protocol", "f-btc-utxo", "f-btc-wallets", "f-btc-tx"] },
+    { id: "f-g-eth", icon: "Ξ", title: "Ethereum и токены",
+      modules: ["f-eth-history", "f-eth-accounts", "f-eth-contracts", "f-eth-tokens"] },
+    { id: "f-g-services", icon: "🧩", title: "DeFi и криптосервисы",
+      modules: ["f-defi-intro", "f-web3-wallets", "f-crypto-yield", "f-dex", "f-bridges", "f-stablecoins", "f-cex", "f-hosted-wallets", "f-merchant"] },
+    { id: "f-g-illicit", icon: "⚠️", title: "Незаконная деятельность",
+      modules: ["f-tf-crypto", "f-darknet", "f-mixers", "f-ransomware", "f-exploits", "f-pump-dump", "f-scams"] },
+    { id: "f-g-analytics", icon: "🔎", title: "Блокчейн-аналитика и расследования",
+      modules: ["f-explorers", "f-clustering", "f-analytics-platform", "f-vasp-investigations", "f-le-investigations", "f-legal-requests-seizure"] },
+    { id: "f-g-cca", icon: "🏛️", title: "Комплаенс-аналитик VASP",
+      modules: ["f-vasp-compliance-intro", "f-aml-pillars", "f-crypto-kyc", "f-sanctions-screening", "f-str-workflow", "f-rba-vasp"] },
+    { id: "f-g-infosec", icon: "🛡️", title: "Информационная безопасность",
+      modules: ["f-sec-phishing", "f-sec-ai", "f-sec-bec", "f-sec-hygiene", "f-sec-vasp"] }
+  ],
+  specialist: [
+    { id: "s-g-process", icon: "🔧", title: "Процессы комплаенса",
+      modules: ["s-edd", "s-monitoring", "s-travelrule", "s-screening", "s-sar"] },
+    { id: "s-g-risks", icon: "🎯", title: "Специальные риски",
+      modules: ["s-marketabuse", "s-fraud", "s-tax", "s-tbml", "s-dnfbp", "s-ubo", "s-channels"] },
+    { id: "s-g-intl", icon: "🌐", title: "Международные стандарты",
+      modules: ["s-fatf40", "s-intl-arch"] }
+  ],
+  senior: [
+    { id: "i-g-method", icon: "🧭", title: "Методология и инструменты",
+      modules: ["i-tracing", "i-techmin", "i-method", "i-lawenforcement"] },
+    { id: "i-g-typologies", icon: "🚩", title: "Типологии и признаки",
+      modules: ["i-typologies", "i-redflags", "i-sanctions-adv", "i-trafficking"] },
+    { id: "i-g-defi", icon: "🔬", title: "DeFi-расследования",
+      modules: ["i-defi-anatomy", "i-defi-offramps", "i-defi-mixers", "i-defi-bridges", "i-defi-dex", "i-defi-lending", "i-defi-mev", "i-defi-staking", "i-defi-games", "i-defi-casework"] }
+  ],
+  expert: [
+    { id: "e-g-program", icon: "🏗️", title: "Управление программой",
+      modules: ["e-governance", "e-metrics", "e-training-audit", "e-kye", "e-dataprotection"] },
+    { id: "e-g-strategy", icon: "♟️", title: "Стратегия и риски бизнеса",
+      modules: ["e-regstrategy", "e-products", "e-firm-investigation", "e-knowledge"] }
+  ]
+};
+
+// Упорядочить модули по группам (стабильно): сначала группы по порядку, затем «Другое», затем юрисдикции.
+(function () {
+  const rank = {};
+  Object.values(CONTENT.groups).forEach((gs) => gs.forEach((g, gi) => g.modules.forEach((id, mi) => { rank[id] = gi * 1000 + mi; })));
+  const orig = new Map(CONTENT.modules.map((m, i) => [m, i]));
+  const key = (m) => (m.jur ? 2e6 : rank[m.id] !== undefined ? rank[m.id] : 1e6);
+  CONTENT.modules.sort((a, b) => key(a) - key(b) || orig.get(a) - orig.get(b));
+})();
+</script>
+<script>
 /* Экзаменационный банк: отдельные вопросы для экзаменов уровней.
    Они не повторяют тесты модулей: ситуации, расчёты и сочетание нескольких тем.
    Формат вопроса тот же, что в квизах. Варианты перемешиваются при показе. */
@@ -10094,6 +10165,18 @@ CONTENT.exams = {
   function modulesOf(level) { return C.modules.filter((m) => m.level === level); }
   function coreOf(level) { return modulesOf(level).filter((m) => !m.jur); }
   function focusOf(level) { if (S.focus.all) return []; return modulesOf(level).filter((m) => m.jur && S.focus.ids.includes(m.jur)); }
+  function groupsOf(level) {
+    const core = coreOf(level); const used = new Set(); const out = [];
+    ((C.groups && C.groups[level]) || []).forEach((g) => {
+      const mods = g.modules.map((id) => core.find((m) => m.id === id)).filter(Boolean);
+      mods.forEach((m) => used.add(m.id)); if (mods.length) out.push({ id: g.id, icon: g.icon, title: g.title, mods });
+    });
+    const rest = core.filter((m) => !used.has(m.id));
+    if (rest.length) out.push({ id: level + "-other", icon: "📂", title: out.length ? "Другое" : "Модули", mods: rest });
+    return out;
+  }
+  function plural(n, one, few, many) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; }
+  function groupOfModule(m) { return groupsOf(m.level).find((g) => g.mods.some((x) => x.id === m.id)); }
   function relevantOf(level) { return coreOf(level).concat(focusOf(level)); }
   function passed(id) { return (S.quiz[id] && S.quiz[id].best >= PASS); }
   function coreAllPassed(level) { return coreOf(level).every((m) => passed(m.id)); }
@@ -10300,7 +10383,7 @@ CONTENT.exams = {
         '<div class="pbar mt8"><i style="width:' + pr.pct + '%"></i></div>' +
         '<div class="xs muted mt8">' + pr.done + " / " + pr.total + " модулей" + (comp ? " · экзамен сдан" : "") + "</div></div>";
     }).join("");
-    const cont = nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
+    const cont = nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + (groupOfModule(nm) && !nm.jur ? " · " + esc(groupOfModule(nm).title) : "") + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
     const caseCard = nc ? '<div class="card spread mt16"><div><div class="xs muted">Рекомендуемый кейс</div><b>🕵️ ' + esc(nc.title) + '</b><div class="xs muted">' + esc(nc.difficulty) + " · " + nc.steps.length + ' шагов</div></div><button class="btn secondary" data-action="open-case" data-id="' + nc.id + '">Расследовать →</button></div>' : "";
     return '<div class="hero"><div class="spread"><div><h1>С возвращением 👋</h1><p class="muted mb0">Фокус: <b style="color:var(--accent)">' + esc(focusLabel()) + '</b> · <a href="#/focus">изменить</a></p></div>' +
       '<div style="text-align:right"><div style="font-size:34px;font-weight:800;color:var(--accent)">' + op.pct + '%</div><div class="xs muted">общий прогресс<br>' + op.done + " / " + op.total + " модулей</div></div></div>" +
@@ -10320,10 +10403,16 @@ CONTENT.exams = {
         const prev = C.levels.find((x) => x.num === l.num - 1);
         html += '<div class="card muted small">Уровень откроется после сдачи экзамена «' + esc(prev ? prev.title : "") + '». Или включите режим эксперта в <a href="#/progress">прогрессе</a>.</div>';
       } else {
-        html += '<div class="module-list">';
-        coreOf(l.id).forEach((m) => { html += moduleRow(m, false); });
-        focusOf(l.id).forEach((m) => { html += moduleRow(m, true); });
-        html += "</div>";
+        const gs = groupsOf(l.id); const cur = gs.find((g) => g.mods.some((m) => !passed(m.id)));
+        gs.forEach((g, i) => {
+          const done = g.mods.filter((m) => passed(m.id)).length; const all = done === g.mods.length;
+          const mins = g.mods.reduce((s, m) => s + (m.minutes || 0), 0);
+          html += '<details class="mgroup' + (all ? " done" : "") + '"' + (g === cur ? " open" : "") + '><summary><span class="g-num">' + (i + 1) + '</span><span class="g-main"><span class="g-title">' + g.icon + " " + esc(g.title) + '</span><span class="g-sub">' + g.mods.length + " " + plural(g.mods.length, "модуль", "модуля", "модулей") + " · ~" + String(Math.round(mins / 6) / 10).replace(".", ",") + ' ч</span></span><span class="g-meta">' + (all ? '<span class="badge pass">✓ пройдено</span>' : done + " / " + g.mods.length) + '</span></summary><div class="pbar"><i style="width:' + Math.round((done / g.mods.length) * 100) + '%;background:' + l.color + '"></i></div><div class="module-list mt8">';
+          g.mods.forEach((m) => { html += moduleRow(m, false); });
+          html += "</div></details>";
+        });
+        const fo = focusOf(l.id);
+        if (fo.length) { html += '<div class="module-list mt8">'; fo.forEach((m) => { html += moduleRow(m, true); }); html += "</div>"; }
         if (l.id === "specialist" && S.focus.all) {
           html += '<details class="faq mt16"><summary>🌍 Юрисдикции — обзорный трек (' + C.jurisdictions.length + ' модулей, опционально)</summary><div class="module-list mt8">';
           modulesOf("specialist").filter((m) => m.jur).forEach((m) => { html += moduleRow(m, false, true); });
