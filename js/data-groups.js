@@ -18,7 +18,7 @@ CONTENT.groups = {
     { id: "f-g-analytics", icon: "🔎", title: "Блокчейн-аналитика и расследования",
       modules: ["f-explorers", "f-clustering", "f-analytics-platform", "f-vasp-investigations", "f-le-investigations", "f-legal-requests-seizure"] },
     { id: "f-g-cca", icon: "🏛️", title: "Комплаенс-аналитик VASP",
-      modules: ["f-vasp-compliance-intro", "f-aml-pillars", "f-crypto-kyc", "f-sanctions-screening", "f-str-workflow", "f-rba-vasp"] },
+      modules: ["f-vasp-compliance-intro", "f-aml-pillars", "f-crypto-kyc", "f-sanctions-screening", "f-str-workflow", "f-rba-vasp", "f-kyt-workflow"] },
     { id: "f-g-infosec", icon: "🛡️", title: "Информационная безопасность",
       modules: ["f-sec-phishing", "f-sec-ai", "f-sec-bec", "f-sec-hygiene", "f-sec-vasp"] }
   ],
