@@ -9,9 +9,23 @@
   function defaultState() {
     return { v: 1, onboarded: false, focus: { all: true, ids: [] }, unlockAll: false, read: {}, quiz: {}, exam: {}, cases: {} };
   }
+  /* Прогресс из localStorage или файла импорта: берём только известные поля и проверенные типы. */
+  function cleanState(p) {
+    if (!p || typeof p !== "object" || p.v !== 1) return null;
+    const d = defaultState(), obj = (x) => (x && typeof x === "object" ? x : {});
+    const pct = (x) => Math.max(0, Math.min(100, Math.round(Number(x)) || 0));
+    const scores = (src, list) => { const out = {}; src = obj(src); list.forEach((x) => { const r = src[x.id]; if (r && typeof r === "object") out[x.id] = { best: pct(r.best), attempts: Math.max(0, Math.floor(Number(r.attempts)) || 0), last: pct(r.last) }; }); return out; };
+    d.onboarded = p.onboarded === true; d.unlockAll = p.unlockAll === true;
+    const f = obj(p.focus), ids = Array.isArray(f.ids) ? C.jurisdictions.map((j) => j.id).filter((id) => f.ids.includes(id)) : [];
+    d.focus = f.all === false && ids.length ? { all: false, ids } : { all: true, ids: [] };
+    const read = obj(p.read);
+    C.modules.forEach((m) => { if (Array.isArray(read[m.id])) d.read[m.id] = m.lessons.map((_, i) => i).filter((i) => read[m.id].includes(i)); });
+    d.quiz = scores(p.quiz, C.modules); d.exam = scores(p.exam, C.levels); d.cases = scores(p.cases, C.cases);
+    return d;
+  }
   let S = load();
   function load() {
-    try { const raw = localStorage.getItem(STORE_KEY); if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) return Object.assign(defaultState(), p); } } catch (e) {}
+    try { const raw = localStorage.getItem(STORE_KEY); if (raw) { const p = cleanState(JSON.parse(raw)); if (p) return p; } } catch (e) {}
     return defaultState();
   }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить прогресс (localStorage недоступен)"); } }
@@ -93,7 +107,8 @@
   }
   function initExam(level) {
     // Сначала вопросы экзаменационного банка уровня; если их меньше 12, добираем из тестов модулей.
-    const bank = shuffle(((C.exams && C.exams[level]) || []).map((x) => Object.assign({ from: "Экзамен" }, x)));
+    // Вопрос с полем jur попадает в экзамен, только если пройдены все модули этой юрисдикции.
+    const bank = shuffle(((C.exams && C.exams[level]) || []).filter((x) => !x.jur || C.modules.filter((m) => m.jur === x.jur).every((m) => passed(m.id))).map((x) => Object.assign({ from: "Экзамен" }, x)));
     let extra = [];
     coreOf(level).forEach((m) => m.quiz.forEach((x) => extra.push(Object.assign({ from: m.title }, x))));
     let pool = bank.concat(shuffle(extra)).slice(0, 12).map(shuffleOpts);
@@ -108,7 +123,7 @@
     let dots = "";
     for (let i = 0; i < total; i++) {
       let cls = "";
-      if (i < Q.idx) cls = Q.answers[i] === Q.questions[i].correct ? "ok" : "bad";
+      if (i < Q.idx) cls = Q.mode === "exam" ? "done" : Q.answers[i] === Q.questions[i].correct ? "ok" : "bad";
       else if (i === Q.idx) cls = "cur";
       dots += '<i class="' + cls + '"></i>';
     }
@@ -118,7 +133,7 @@
       if (answered) {
         dis = "disabled";
         if (Q.mode === "quiz") { if (i === q.correct) cls += " correct"; else if (i === Q.answers[Q.idx]) cls += " wrong"; else cls += " neutral"; }
-        else { if (i === Q.answers[Q.idx]) cls += " correct"; else cls += " neutral"; }
+        else { if (i === Q.answers[Q.idx]) cls += " chosen"; else cls += " neutral"; }
       }
       opts += '<button class="' + cls + '" ' + dis + ' data-action="quiz-answer" data-idx="' + i + '">' + esc(o) + "</button>";
     });
@@ -416,7 +431,7 @@
   /* ---------- router ---------- */
   let lastRoute = "";
   function render() {
-    if (!S.onboarded) { $("#app").innerHTML = viewOnboarding(); setNav(""); updateFocusChip(); return; }
+    if (!S.onboarded) { const keep = focusKey(); $("#app").innerHTML = viewOnboarding(); makeKeyboardFriendly(); restoreFocus(keep); setNav(""); updateFocusChip(); return; }
     const h = location.hash || "#/dashboard";
     const parts = h.replace(/^#\//, "").split("/");
     const route = parts[0]; const arg = parts[1]; const arg2 = parts[2];
@@ -426,18 +441,47 @@
       case "module": html = viewModule(arg); nav = "program"; break;
       case "lesson": html = viewLesson(arg, parseInt(arg2, 10) || 0); nav = "program"; break;
       case "quiz": if (!Q || Q.mode !== "quiz" || Q.id !== arg) Q = initQuiz(arg); html = Q ? renderQuiz() : '<div class="empty">Модуль не найден.</div>'; nav = "program"; break;
-      case "exam": if (!Q || Q.mode !== "exam" || Q.id !== arg) Q = initExam(arg); html = Q ? renderQuiz() : '<div class="empty">Уровень не найден.</div>'; nav = "program"; break;
+      case "exam":
+        if (!levelById(arg)) html = '<div class="empty">Уровень не найден.</div>';
+        else if (!examAvailable(arg)) html = '<div class="empty">Экзамен пока закрыт: сначала пройдите все основные модули уровня. <a href="#/program">К программе</a></div>';
+        else { if (!Q || Q.mode !== "exam" || Q.id !== arg) Q = initExam(arg); html = renderQuiz(); }
+        nav = "program"; break;
       case "cases": html = viewCases(); break;
       case "case": if (!K || K.id !== arg) K = initCase(arg); html = K ? renderCase() : '<div class="empty">Кейс не найден.</div>'; nav = "cases"; break;
       case "focus": html = viewFocus(); break;
       case "progress": html = viewProgress(); break;
       default: html = viewDashboard(); nav = "dashboard";
     }
+    const keep = focusKey();
     $("#app").innerHTML = html;
+    makeKeyboardFriendly(); restoreFocus(keep);
     setNav(nav); updateFocusChip();
     const routeKey = route + "/" + (arg || "");
     if (routeKey !== lastRoute) { window.scrollTo(0, 0); lastRoute = routeKey; }
   }
+  /* ---------- клавиатура ---------- */
+  // Карточки и переключатели — не <button>, поэтому даём им роль и место в порядке Tab.
+  function makeKeyboardFriendly() {
+    document.querySelectorAll("#app [data-action]").forEach((el) => {
+      if (el.tagName === "BUTTON") return;
+      el.tabIndex = 0;
+      if (el.classList.contains("switch-row")) { el.setAttribute("role", "switch"); el.setAttribute("aria-checked", String(!!el.querySelector(".switch.on"))); }
+      else { el.setAttribute("role", "button"); if (el.classList.contains("jur-chip")) el.setAttribute("aria-pressed", String(el.classList.contains("sel"))); }
+    });
+  }
+  // После перерисовки возвращаем фокус на тот же элемент, а после ответа — на кнопку «Далее».
+  function focusKey() { const a = document.activeElement; return a && a.dataset && a.dataset.action && a.closest("#app") ? a.dataset : null; }
+  function restoreFocus(k) {
+    if (!k) return;
+    const same = [...document.querySelectorAll("#app [data-action]")].find((el) => !el.disabled && el.dataset.action === k.action && el.dataset.id === k.id && el.dataset.idx === k.idx);
+    const el = same || $('#app [data-action="quiz-next"], #app [data-action="case-next"], #app .quiz-opt:not(:disabled)');
+    if (el) el.focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const t = e.target; if (!t.matches || !t.matches("#app [data-action]") || t.tagName === "BUTTON") return;
+    e.preventDefault(); t.click();
+  });
   function setNav(active) { document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === active)); }
   function updateFocusChip() { const el = $("#focus-chip"); if (el) el.innerHTML = "Фокус: <b>" + esc(focusLabel()) + "</b>"; }
 
@@ -541,7 +585,7 @@
     if (e.target && e.target.id === "import-file") {
       const file = e.target.files[0]; if (!file) return;
       const rd = new FileReader();
-      rd.onload = function () { try { const p = JSON.parse(rd.result); if (p && p.v === 1) { S = Object.assign(defaultState(), p); save(); render(); toast("Прогресс импортирован"); } else toast("Неверный формат файла"); } catch (err) { toast("Ошибка чтения файла"); } };
+      rd.onload = function () { try { const p = cleanState(JSON.parse(rd.result)); if (p) { S = p; Q = null; K = null; save(); render(); toast("Прогресс импортирован"); } else toast("Неверный формат файла"); } catch (err) { toast("Ошибка чтения файла"); } };
       rd.readAsText(file); e.target.value = "";
     }
   });

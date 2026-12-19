@@ -2,6 +2,7 @@
 // Запуск: node tools/build.js
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
+require('./check.js'); // при ошибках в данных курса сборка останавливается
 const read = (p) => fs.readFileSync(path.join(root, p.replace(/\?v=.*$/, '')), 'utf8');
 // Версия = хеш стилей и скриптов. Проставляется в index.html (?v=… у файлов и APP_VERSION)
 // и в version.json, чтобы браузер не показывал старую версию сайта из кэша.
