@@ -340,7 +340,8 @@
       '<div class="row" style="margin:8px 0 14px"><span class="badge" style="border-color:' + l.color + ';color:' + l.color + '">' + l.icon + " " + esc(l.title) + "</span>" +
       (j ? '<span class="badge focus">' + j.flag + " " + esc(j.name) + "</span>" : '<span class="badge">Международное ядро</span>') +
       '<span class="badge">~' + m.minutes + ' мин</span></div><p class="page-sub">' + esc(m.summary) + "</p>" +
-      "<h2>Уроки</h2>" + lessons + quizCard + jurFacts + nav;
+      "<h2>Уроки</h2>" + lessons + quizCard + jurFacts +
+      (sourcesOf(m).length ? '<div class="card mt16 src-list"><b>📎 Первоисточники</b>' + sourceList(m) + '<div class="xs dim">Часть документов — на английском. Адреса сверены в 12.2026.</div></div>' : "") + nav;
   }
 
   function viewLesson(id, idx) {
@@ -355,8 +356,107 @@
     return '<div class="lesson-wrap"><div class="crumb"><a href="#/program">Программа</a> / <a href="#/module/' + id + '">' + esc(m.title) + "</a> / Урок " + (idx + 1) + '</div>' +
       '<h1>' + esc(ls.title) + '</h1><div class="xs muted mb0" style="margin-bottom:14px">' + esc(m.title) + " · урок " + (idx + 1) + " / " + m.lessons.length + readMark + '</div>' +
       '<div class="lesson-card"><div class="lesson-body">' + ls.html + "</div></div>" +
+      (sourcesOf(m).length ? '<details class="faq mt16 src-list"><summary>📎 Первоисточники по теме модуля</summary>' + sourceList(m) + "</details>" : "") +
       '<div class="lesson-nav">' + prevBtn + nextBtn + "</div></div>";
   }
+
+  /* ---------- первоисточники модуля ---------- */
+  function sourcesOf(m) {
+    const own = ((C.moduleSources && C.moduleSources[m.id]) || []).map((k) => C.sources[k]);
+    const j = m.jur ? jurById(m.jur) : null, seen = new Set(own.map((s) => s.url));
+    return own.concat(j ? j.sources.filter((s) => !seen.has(s.url)) : []);
+  }
+  function sourceList(m) {
+    return "<ul>" + sourcesOf(m).map((s) => '<li><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.name) + "</a></li>").join("") + "</ul>";
+  }
+
+  /* ---------- поиск ---------- */
+  // Запрос хранится в памяти, а не в адресе страницы: адрес уходит в счётчик посещений.
+  let searchText = "", searchIndex = null, pendingHeading = null;
+  const SYNONYMS = { "правило": "rule", "мост": "bridge", "порог": "threshold", "фатф": "fatf", "офак": "ofac", "финцен": "fincen", "мика": "mica", "сар": "sar", "фиу": "fiu", "кус": "kyc", "тревел": "travel", "трэвел": "travel", "рул": "rule", "миксер": "mixer", "бенефициар": "ubo", "свифт": "swift", "гдпр": "gdpr", "дефи": "defi", "битмекс": "bitmex", "бинанс": "binance", "торнадо": "tornado", "лазарус": "lazarus" };
+  const norm = (s) => s.toLowerCase().replace(/ё/g, "е");
+  function plain(html) { const d = new DOMParser().parseFromString(html.replace(/<figure[\s\S]*?<\/figure>/g, " ").replace(/<\/(p|li|td|th|tr|div|h[1-6])>/g, " $&"), "text/html"); return d.body.textContent.replace(/\s+/g, " ").trim(); }
+  function buildSearchIndex() {
+    const out = [];
+    const push = (o) => { o.nTitle = norm(o.title); o.nHead = norm(o.head || ""); o.nText = norm(o.text); out.push(o); };
+    C.modules.forEach((m) => {
+      const where = levelById(m.level).icon + " " + levelById(m.level).title;
+      push({ kind: "Модуль", href: "#/module/" + m.id, title: m.title, where, text: m.summary });
+      m.lessons.forEach((ls, i) => ls.html.split(/(?=<h2>)/).forEach((part) => {
+        const h = /^<h2>([\s\S]*?)<\/h2>/.exec(part), text = plain(h ? part.slice(h[0].length) : part);
+        if (h || text) push({ kind: "Урок", href: "#/lesson/" + m.id + "/" + i, title: ls.title, head: h ? plain(h[1]) : "", where: m.title, text });
+      }));
+    });
+    C.cases.forEach((c) => push({ kind: "Кейс", href: levelUnlocked(c.level) ? "#/case/" + c.id : "#/cases", title: c.title, where: levelById(c.level).title, text: plain(c.scenario) }));
+    C.jurisdictions.forEach((j) => push({ kind: "Юрисдикция", href: "#/focus", title: j.name, where: j.regulator, text: j.keyFacts.join(" ") }));
+    return out;
+  }
+  // Отбрасываем окончание, чтобы «санкции» находили и «санкций», и «санкциями».
+  function stem(w) { return /^[а-я]+$/.test(w) && w.length > 4 ? w.slice(0, Math.max(4, w.length - 2)) : w; }
+  function searchTerms(q) {
+    return norm(q).split(/[^a-zа-я0-9%§]+/).filter((w) => w.length > 1 || /\d/.test(w)).map((w) => {
+      const alt = Object.keys(SYNONYMS).filter((k) => stem(k) === stem(w)).map((k) => SYNONYMS[k]);
+      return new RegExp("(^|[^a-zа-я0-9])(" + [stem(w)].concat(alt).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")");
+    });
+  }
+  function runSearch(q) {
+    const terms = searchTerms(q); if (!terms.length) return null;
+    searchIndex = searchIndex || buildSearchIndex();
+    const phrase = norm(q).trim(), found = [];
+    searchIndex.forEach((o) => {
+      let score = 0, hits = 0;
+      for (const t of terms) {
+        const s = (t.test(o.nTitle) ? 6 : 0) + (t.test(o.nHead) ? 8 : 0) + (t.test(o.nText) ? 1 : 0);
+        if (s) { hits++; score += s; }
+      }
+      if (!hits) return;
+      if (phrase.length > 3 && (o.nHead + " " + o.nTitle + " " + o.nText).includes(phrase)) score += 4;
+      if (o.kind === "Модуль" && terms.every((t) => t.test(o.nTitle))) score += 6;
+      found.push({ o, score, hits });
+    });
+    // Сначала то, где есть все слова; если такого нет — лучшие частичные совпадения.
+    const best = Math.max(0, ...found.map((x) => x.hits));
+    return { terms, partial: found.length > 0 && best < terms.length, found: found.filter((x) => x.hits === best).sort((a, b) => b.score - a.score).map((x) => x.o) };
+  }
+  function mark(text, terms) {
+    const n = norm(text), hits = [];
+    terms.forEach((t) => { const g = new RegExp(t.source, "g"); let m; while ((m = g.exec(n))) { const a = m.index + m[1].length; let b = a + m[2].length; while (b < n.length && /[a-zа-я0-9]/.test(n[b])) b++; hits.push([a, b]); g.lastIndex = b; } });
+    hits.sort((x, y) => x[0] - y[0]);
+    let out = "", pos = 0;
+    hits.forEach(([a, b]) => { if (a < pos) return; out += esc(text.slice(pos, a)) + "<mark>" + esc(text.slice(a, b)) + "</mark>"; pos = b; });
+    return out + esc(text.slice(pos));
+  }
+  function snippet(text, terms) {
+    const n = norm(text); let at = Infinity;
+    terms.forEach((t) => { const m = t.exec(n); if (m) at = Math.min(at, m.index); });
+    if (at === Infinity) at = 0;
+    let a = Math.max(0, at - 70); if (a) { const sp = text.indexOf(" ", a); if (sp > 0 && sp < at) a = sp + 1; else a = at; }
+    return (a ? "… " : "") + mark(text.slice(a, a + 210), terms) + (a + 210 < text.length ? " …" : "");
+  }
+  const SEARCH_LIMIT = 40;
+  function searchResults() {
+    const r = runSearch(searchText);
+    if (!r) return '<p class="muted small">Например: «правило 50%», «peel chain», «срок SAR», «self-hosted кошелёк», «Бразилия».</p>';
+    if (!r.found.length) return '<div class="empty">Ничего не нашлось. Попробуйте одно слово или английский термин.</div>';
+    const n = r.found.length;
+    return (r.partial ? '<p class="small">Всех слов вместе нигде нет. Показаны частичные совпадения.</p>' : "") + '<p class="muted small">' + (n > SEARCH_LIMIT ? "Найдено " + n + ", показаны первые " + SEARCH_LIMIT + ". Уточните запрос." : "Найдено: " + n) + "</p>" +
+      r.found.slice(0, SEARCH_LIMIT).map((o) => '<a class="s-hit" href="' + o.href + '"' + (o.head ? ' data-head="' + esc(o.head) + '"' : "") + '><span class="xs dim">' + o.kind + " · " + esc(o.where) + '</span><b>' + mark(o.title, r.terms) + (o.head ? ' <span class="muted">›</span> ' + mark(o.head, r.terms) : "") + '</b><span class="small muted">' + snippet(o.text, r.terms) + "</span></a>").join("");
+  }
+  function viewSearch() {
+    return '<h1>Поиск</h1><p class="page-sub">По урокам, модулям, кейсам и юрисдикциям. Уроки закрытых уровней тоже можно читать.</p>' +
+      '<input type="search" id="search-input" class="s-input" placeholder="Что найти?" aria-label="Поиск по академии" autocomplete="off" value="' + esc(searchText) + '"><div id="search-results" aria-live="polite">' + searchResults() + "</div>";
+  }
+  let searchTimer;
+  document.addEventListener("input", function (e) {
+    if (e.target.id !== "search-input") return;
+    searchText = e.target.value; clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { const el = $("#search-results"); if (el) el.innerHTML = searchResults(); }, 120);
+  });
+  document.addEventListener("click", function (e) { const a = e.target.closest(".s-hit"); if (a) pendingHeading = a.dataset.head || null; });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || !S.onboarded || $("#leave-modal.show")) return;
+    e.preventDefault(); const link = $('#nav a[data-nav="search"]'); if (link) link.click();
+  });
 
   function viewCases() {
     let html = '<h1>Кейсы-расследования</h1><p class="page-sub">Симуляции из практики 2LoD: алерт, улики, пошаговые решения с экспертной обратной связью. Данные вымышлены. Порог — ' + PASS + "%.</p>";
@@ -448,6 +548,7 @@
         nav = "program"; break;
       case "cases": html = viewCases(); break;
       case "case": if (!K || K.id !== arg) K = initCase(arg); html = K ? renderCase() : '<div class="empty">Кейс не найден.</div>'; nav = "cases"; break;
+      case "search": html = viewSearch(); break;
       case "focus": html = viewFocus(); break;
       case "progress": html = viewProgress(); break;
       default: html = viewDashboard(); nav = "dashboard";
@@ -457,7 +558,14 @@
     makeKeyboardFriendly(); restoreFocus(keep);
     setNav(nav); updateFocusChip();
     const routeKey = route + "/" + (arg || "");
-    if (routeKey !== lastRoute) { window.scrollTo(0, 0); lastRoute = routeKey; }
+    if (routeKey !== lastRoute) {
+      window.scrollTo(0, 0); lastRoute = routeKey;
+      if (route === "search") { const el = $("#search-input"); el.focus(); el.select(); }
+    }
+    if (pendingHeading) {
+      const el = [...document.querySelectorAll(".lesson-body h2")].find((h) => h.textContent.replace(/\s+/g, " ").trim() === pendingHeading);
+      pendingHeading = null; if (el) el.scrollIntoView();
+    }
   }
   /* ---------- клавиатура ---------- */
   // Карточки и переключатели — не <button>, поэтому даём им роль и место в порядке Tab.

@@ -278,3 +278,37 @@ details.faq p{font-size:13.5px;color:var(--muted)}
 .read-mark{color:var(--green)}
 
 .module-row .m-title, .module-row .m-sub { display: block; }
+
+/* ===== схемы ===== */
+.dgm{margin:18px 0;padding:16px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius-s)}
+.dgm figcaption{margin-top:12px;font-size:13px;color:var(--muted);line-height:1.5}
+.dgm-scroll{overflow-x:auto}
+.dgm svg{display:block;width:100%;min-width:600px;height:auto}
+.dgm svg rect{fill:var(--card2);stroke:#3b4d70;stroke-width:1.4}
+.dgm svg rect.bad{stroke:var(--red)} .dgm svg rect.warn{stroke:var(--gold)} .dgm svg rect.ok{stroke:var(--green)} .dgm svg rect.acc{stroke:var(--accent)}
+.dgm svg rect.ghost{stroke-dasharray:5 4;fill:transparent}
+.dgm svg line{stroke:var(--dim);stroke-width:1.5} .dgm svg line.dash{stroke-dasharray:4 4}
+.dgm svg marker path{fill:var(--dim)}
+.dgm svg text{fill:var(--text);font-family:var(--font);font-size:13px;text-anchor:middle}
+.dgm svg text.el{font-size:12px;fill:var(--muted);paint-order:stroke;stroke:var(--bg2);stroke-width:5px}
+.lesson-body ol.dgm-flow{list-style:none;display:flex;gap:22px;margin:0;padding:0}
+.dgm-flow li{flex:1 1 0;min-width:0;margin:0!important;position:relative;background:var(--card2);border:1px solid #3b4d70;border-top-width:3px;border-radius:8px;padding:9px 10px;font-size:12.5px;line-height:1.4}
+.dgm-flow li b{display:block;margin-bottom:3px;font-size:13px}
+.dgm-flow li span{color:var(--muted)}
+.dgm-flow li.bad{border-top-color:var(--red)} .dgm-flow li.warn{border-top-color:var(--gold)} .dgm-flow li.ok{border-top-color:var(--green)} .dgm-flow li.acc{border-top-color:var(--accent)} .dgm-flow li.ghost{border-style:dashed}
+.dgm-flow li:not(:last-child)::after{content:"→";position:absolute;right:-19px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:15px}
+
+/* ===== поиск ===== */
+.s-input{width:100%;background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius-s);color:var(--text);font:inherit;font-size:16px;padding:12px 16px;margin-bottom:14px}
+.s-input:focus{outline:none;border-color:var(--accent)}
+.s-hit{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-s);padding:12px 16px;margin-bottom:8px;color:var(--text)}
+.s-hit:hover{border-color:var(--accent2);background:var(--card2);text-decoration:none}
+.s-hit b{display:block;font-size:14.5px;margin:2px 0 3px;font-weight:600} .s-hit span{display:block} .s-hit b span{display:inline}
+mark{background:rgba(245,185,66,.28);color:inherit;border-radius:3px;padding:0 1px}
+
+@media (max-width:860px){
+  #nav a{padding:6px 0;font-size:10px;min-width:0}
+  .lesson-body ol.dgm-flow{flex-direction:column}
+  .dgm-flow li:not(:last-child)::after{content:"↓";right:auto;left:50%;top:auto;bottom:-22px;transform:translateX(-50%)}
+  .dgm{padding:12px}
+}

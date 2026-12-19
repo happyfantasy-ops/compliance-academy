@@ -42,7 +42,9 @@ CONTENT.groups = {
     { id: "e-g-program", icon: "🏗️", title: "Управление программой",
       modules: ["e-governance", "e-metrics", "e-training-audit", "e-kye", "e-dataprotection"] },
     { id: "e-g-strategy", icon: "♟️", title: "Стратегия и риски бизнеса",
-      modules: ["e-regstrategy", "e-products", "e-firm-investigation", "e-knowledge"] }
+      modules: ["e-regstrategy", "e-products", "e-firm-investigation", "e-knowledge"] },
+    { id: "e-g-practice", icon: "🧮", title: "Практикумы руководителя",
+      modules: ["e-prac-ewra", "e-prac-monitoring", "e-prac-docs"] }
   ]
 };
 

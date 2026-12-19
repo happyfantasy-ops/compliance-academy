@@ -26,6 +26,20 @@ Object.entries(C.groups).forEach(([level, groups]) => groups.forEach((g) => g.mo
 })));
 C.modules.forEach((m) => { if (!m.jur && !grouped.has(m.id)) errors.push('модуль без группы: ' + m.id); });
 
+// Первоисточники: ключи существуют, адреса https, у каждого модуля есть хотя бы один
+const jurSources = {}; C.jurisdictions.forEach((j) => { jurSources[j.id] = j.sources.length; });
+const used = new Set();
+Object.entries(C.moduleSources).forEach(([id, keys]) => {
+  if (!ids.has(id)) errors.push('источники: нет модуля ' + id);
+  if (new Set(keys).size !== keys.length) errors.push('источники: повтор в ' + id);
+  keys.forEach((k) => { used.add(k); if (!C.sources[k]) errors.push('источники: нет ключа ' + k + ' (' + id + ')'); });
+});
+Object.entries(C.sources).forEach(([k, s]) => {
+  if (!/^https:\/\//.test(s.url)) errors.push('источник ' + k + ': нужен адрес https');
+  if (!used.has(k)) warnings.push('источник ' + k + ' нигде не используется');
+});
+C.modules.forEach((m) => { if (!(C.moduleSources[m.id] || []).length && !jurSources[m.jur]) errors.push('модуль без первоисточников: ' + m.id); });
+
 // Формат вопросов
 function checkQuestion(key, q) {
   if (!q.q || !Array.isArray(q.options) || q.options.length !== 4 || new Set(q.options).size !== 4) errors.push(key + ': нужны 4 разных варианта');
