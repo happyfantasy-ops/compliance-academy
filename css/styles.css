@@ -272,3 +272,5 @@ details.faq p{font-size:13.5px;color:var(--muted)}
 .modal-actions{display:flex;flex-wrap:wrap;gap:10px}
 .modal-actions .btn{flex:1 1 auto}
 .read-mark{color:var(--green)}
+
+.module-row .m-title, .module-row .m-sub { display: block; }

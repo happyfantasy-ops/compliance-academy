@@ -283,7 +283,7 @@
         const fo = focusOf(l.id);
         if (fo.length) { html += '<div class="module-list mt8">'; fo.forEach((m) => { html += moduleRow(m, true); }); html += "</div>"; }
         if (l.id === "specialist" && S.focus.all) {
-          html += '<details class="faq mt16"><summary>🌍 Юрисдикции — обзорный трек (' + C.jurisdictions.length + ' модулей, опционально)</summary><div class="module-list mt8">';
+          html += '<details class="faq mt16"><summary>🌍 Юрисдикции — обзорный трек (модулей: ' + C.modules.filter((m) => m.jur).length + ', опционально)</summary><div class="module-list mt8">';
           modulesOf("specialist").filter((m) => m.jur).forEach((m) => { html += moduleRow(m, false, true); });
           html += "</div></details>";
         } else if (l.id === "specialist" && !S.focus.all) {
@@ -373,10 +373,15 @@
       '<div class="xs muted mt8">Санкции: ' + esc(j.sanctions) + "</div>" +
       '<div class="xs mt8 src-list"><b>Источники:</b><ul>' + j.sources.map((s) => '<li><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.name) + "</a></li>").join("") + "</ul></div>" +
       '<div class="xs dim">Актуальность фактов: ' + esc(j.updated) + " · сверяйте с первоисточниками</div></div>").join("");
+    const deep = S.focus.all ? "" : C.jurisdictions.filter((j) => S.focus.ids.includes(j.id)).map((j) => {
+      const mods = C.modules.filter((m) => m.jur === j.id);
+      return mods.length ? '<h3 class="mt16">' + j.flag + " " + esc(j.name) + '</h3><div class="module-list mt8">' + mods.map((m) => moduleRow(m, false)).join("") + "</div>" : "";
+    }).join("");
     return '<h1>Юрисдикции и фокус</h1><p class="page-sub">Выберите фокус обучения. «Все» → международный трек (FATF). Выбор подсвечивает модули и кейсы.</p>' +
       '<div class="card"><div class="switch-row" data-action="toggle-all"><span class="switch ' + (S.focus.all ? "on" : "") + '"></span><b>Все юрисдикции / международный фокус</b></div>' +
       '<div class="jur-grid mt16" style="' + (S.focus.all ? "opacity:.45;pointer-events:none" : "") + '">' + chips + "</div>" +
       '<div class="xs muted mt8">Текущий фокус: <b>' + esc(focusLabel()) + "</b>. Изменения сохраняются автоматически.</div></div>" +
+      (deep ? '<h2>Погружение в выбранные юрисдикции</h2><p class="small muted">Эти модули можно проходить сразу, не дожидаясь уровня «Специалист».</p>' + deep : "") +
       '<h2>Сравнительная таблица</h2><div class="table-scroll"><table class="cmp-table"><tr><th>Юрисдикция</th><th>Регулятор</th><th>Лицензирование</th><th>Travel Rule</th><th>FIU</th></tr>' + rows + "</table></div>" +
       '<h2>Ключевые факты и источники</h2><div class="grid g2">' + facts + "</div>" +
       '<div class="callout warn mt24"><div class="callout-title">Актуальность</div>Основная редакция — начало 2025 г., ключевые изменения обновлены в 12.2026. Регулирование меняется: перед применением сверяйте актуальные редакции актов по ссылкам выше. Используйте horizon scanning (модуль «Поддержание знаний эксперта»).</div>';
