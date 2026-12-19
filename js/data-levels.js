@@ -149,7 +149,7 @@ CONTENT.jurisdictions = [
     amlLaws: ["Payment Services Act 2019", "MAS Notice PSN02 — AML/CFT для DPT-сервисов", "Corruption, Drug Trafficking and Other Serious Crimes (Confiscation of Benefits) Act (CDSA)", "Terrorism (Suppression of Financing) Act (TSOFA)"],
     travelRule: "Порог 1 500 SGD для DPT-трансферов (PSN02): полные данные originator/beneficiary; ниже — упрощённый набор.",
     fiu: "STRO (Suspicious Transaction Reporting Office, Commercial Affairs Department)",
-    sar: "STR в STRO по CDSA; отчётность о террористической собственности по TSOFA; tipping off запрещён",
+    sar: "STR в STRO по CDSA — как можно скорее, по руководствам MAS не позднее 5 рабочих дней после установления подозрения; отчётность о террористической собственности по TSOFA; tipping off запрещён",
     sanctions: "MAS Regulations (UN Act), автономные режимы MAS; заморозка активов designated persons",
     keyFacts: [
       "Один из самых строгих режимов: низкий процент одобрения лицензий DPT",
@@ -169,9 +169,9 @@ CONTENT.jurisdictions = [
   },
   {
     id: "ae", name: "ОАЭ", flag: "🇦🇪", short: "UAE",
-    regulator: "VARA (Дубай), FSRA (ADGM), DFSA (DIFC), CBUAE и SCA (оншор)",
-    license: "Мультиюрисдикционная модель: VARA (Dubai Virtual Assets Regulatory Authority, Law No. 4 of 2022) — 7 лицензируемых активностей; ADGM FSRA — режим crypto-бизнеса; оншор — CBUAE/SCA. Стейблкоины: CBUAE Payment Token Services Regulation (2024).",
-    amlLaws: ["Federal Decree-Law No. 10 of 2025 (AML/CFT/CPF, с 14.10.2025; заменил 20/2018)", "Исполнительный регламент (ранее Cabinet Decision No. 10/2019 — сверяйте)", "VARA Rulebooks: Company, Compliance & Risk Management, Activity Rulebooks", "Cabinet Decision No. 74/2020 (TFS/санкции)"],
+    regulator: "VARA (Дубай), FSRA (ADGM), DFSA (DIFC), CBUAE и CMA (оншор)",
+    license: "Мультиюрисдикционная модель: VARA (Dubai Virtual Assets Regulatory Authority, Law No. 4 of 2022) — 7 лицензируемых активностей; ADGM FSRA — режим crypto-бизнеса; оншор — CBUAE/CMA (CMA с 01.01.2026 заменило SCA). Стейблкоины: CBUAE Payment Token Services Regulation (2024).",
+    amlLaws: ["Federal Decree-Law No. 10 of 2025 (AML/CFT/CPF, с 14.10.2025; заменил 20/2018)", "Исполнительный регламент: Cabinet Resolution No. 134 of 2025 (с 14.12.2025; заменил Cabinet Decision No. 10/2019)", "VARA Rulebooks: Company, Compliance & Risk Management, Activity Rulebooks", "Cabinet Decision No. 74/2020 (TFS/санкции)"],
     travelRule: "Порог около 3 500 AED (≈1 000 USD) для полных данных трансфера; детали — в Compliance & Risk Management Rulebook VARA и федеральном регламенте (сверяйте актуальную редакцию).",
     fiu: "UAE FIU; отчётность через систему goAML",
     sar: "STR/SAR через goAML в UAE FIU; сроки — по регламенту; tipping off запрещён",

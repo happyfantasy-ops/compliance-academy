@@ -420,7 +420,7 @@ CONTENT.modules.push(
 <li>Отчётность: STR в STRO по CDSA; TSOFA — террористическая собственность.</li>
 </ul>
 <h2>STRO и отчётность</h2>
-<p><b>STRO</b> (Suspicious Transaction Reporting Office, Commercial Affairs Department) — FIU. STR по CDSA (Corruption, Drug Trafficking and Other Serious Crimes Act); как можно скорее при подозрении; tipping off запрещён. TSOFA — отчётность о террористической собственности, заморозка.</p>
+<p><b>STRO</b> (Suspicious Transaction Reporting Office, Commercial Affairs Department) — FIU. STR по CDSA (Corruption, Drug Trafficking and Other Serious Crimes Act); как можно скорее при подозрении; по руководствам MAS (с 01.07.2025) — не позднее 5 рабочих дней после того, как подозрение установлено, кроме исключительных случаев; tipping off запрещён. TSOFA — отчётность о террористической собственности, заморозка.</p>
 <div class="callout warn"><div class="callout-title">Важно</div>Порог 1 500 SGD — не USD/EUR. При трансграничной работе с ЕС (без порога) применяйте более строгое требование. PSN02 регулярно обновляется — следите за актуальной редакцией на mas.gov.sg.</div>
 <h2>Дополнительные требования</h2>
 <ul>
