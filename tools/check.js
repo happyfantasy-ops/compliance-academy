@@ -56,7 +56,7 @@ sets.forEach(([name, qs]) => {
   [['короткий', Math.min], ['длинный', Math.max]].forEach(([label, pick]) => {
     const p = guess(qs, pick);
     if (p >= LIMIT) errors.push(name + ': тест сдаётся выбором самого ' + (label === 'короткий' ? 'короткого' : 'длинного') + ' варианта (' + p + '%)');
-    else if (p >= 60) warnings.push(name + ': самый ' + label + ' вариант верен в ' + p + '%');
+    else if (p > 40) warnings.push(name + ': самый ' + label + ' вариант верен в ' + p + '%');
   });
 });
 
