@@ -4,6 +4,9 @@
   const raw = {
     // FATF и международные организации
     fatf40: ["FATF — 40 Рекомендаций", "https://www.fatf-gafi.org/en/publications/Fatfrecommendations/Fatf-recommendations.html"],
+    fatfrecpdf: ["FATF — текст стандартов, редакция от июня 2026 года (сайт CFATF)", "https://cfatf-gafic.org/download/fatf-recommendations-2012_updated-october-2025/"],
+    fatfmeth: ["FATF — методология оценки, редакция от июня 2026 года (PDF, сайт Банка России)", "https://www.cbr.ru/Content/Document/File/198771/Methodology.pdf"],
+    fatfr6: ["FATF — правка Рекомендации 6 о гуманитарной помощи (06.2026)", "https://www.fatf-gafi.org/en/publications/Fatfrecommendations/update-recommendation-6-june-2026.html"],
     fatfva: ["FATF — руководство по виртуальным активам и VASP (2021)", "https://www.fatf-gafi.org/en/publications/Fatfrecommendations/Guidance-rba-virtual-assets-2021.html"],
     fatfva25: ["FATF — как страны выполняют стандарты о виртуальных активах (2025)", "https://www.fatf-gafi.org/en/publications/Fatfrecommendations/targeted-update-virtual-assets-vasps-2025.html"],
     fatfdefi: ["FATF — отчёт о рисках DeFi (2026)", "https://www.fatf-gafi.org/en/news/targeted-report-decentralised-finance-2026.html"],
@@ -193,7 +196,7 @@
     "s-edd": "fatf40 fatfbo amlr", "s-monitoring": "ffiec fatfred fincenri", "s-travelrule": "fatfva tfr cfrtr ivms ebatr",
     "s-screening": "ofacframe ofac50 ofacsearch eumap", "s-sar": "cfrsar ncasar poca egmont", "s-marketabuse": "mica insider",
     "s-fraud": "ftc fincenpb ic3", "s-tax": "carf dac8", "s-tbml": "fatftbml fatftbmlrf fincencmln", "s-dnfbp": "fatf40 fincenrre amlr",
-    "s-ubo": "fatfbo fatftrust", "s-channels": "fatf40 wolfsberg fatfpml", "s-fatf40": "fatf40 fatfmer fatflists",
+    "s-ubo": "fatfbo fatftrust", "s-channels": "fatf40 wolfsberg fatfpml", "s-fatf40": "fatf40 fatfmeth fatfmer fatflists", "s-fatf-recs": "fatf40 fatfrecpdf fatfr6 fatfmeth fatfva fatfbo fatftrust fatfnpo fatflists",
     "s-intl-arch": "vienna palermo tfconv egmont basel wolfsberg",
     "s-stablecoin-cbdc": "fatfstable fatfva26 fsbcrypto boestable fdicgenius ppsiaml uscbdc mica cbrrub ecny", "s-defi-nft-rules": "fatfdefi fatfva26 fatfva mica frosties",
     "s-crossborder": "cronos egmont silver eevidence uncyber fatfva26 binancehack", "s-compliance-future": "fatfva26 amlr aiact gdpr",

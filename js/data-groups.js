@@ -28,7 +28,7 @@ CONTENT.groups = {
     { id: "s-g-risks", icon: "🎯", title: "Специальные риски",
       modules: ["s-marketabuse", "s-fraud", "s-tf-social", "s-tax", "s-tbml", "s-dnfbp", "s-ubo", "s-channels"] },
     { id: "s-g-intl", icon: "🌐", title: "Международные стандарты",
-      modules: ["s-fatf40", "s-intl-arch"] },
+      modules: ["s-fatf40", "s-fatf-recs", "s-intl-arch"] },
     { id: "s-g-frontier", icon: "🔭", title: "Новые темы и технологии",
       modules: ["s-stablecoin-cbdc", "s-defi-nft-rules", "s-crossborder", "s-compliance-future"] }
   ],
