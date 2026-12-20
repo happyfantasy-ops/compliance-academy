@@ -29,6 +29,13 @@ groupIds.forEach((id) => { if (((C.groupExams || {})[id] || []).length < 5) erro
 Object.keys(C.groupExams || {}).forEach((id) => { if (!groupIds.includes(id)) errors.push('мини-экзамен без группы: ' + id); });
 C.modules.forEach((m) => { if (!m.jur && !grouped.has(m.id)) errors.push('модуль без группы: ' + m.id); });
 
+// У каждой записи озвучки есть урок и файл
+Object.keys(C.audio || {}).forEach((k) => {
+  const [id, i] = k.split('/'), m = C.modules.find((x) => x.id === id);
+  if (!m || !m.lessons[i]) errors.push('озвучка без урока: ' + k);
+  if (!fs.existsSync(path.join(root, 'audio', id + '-' + i + '.mp3'))) errors.push('нет файла озвучки: ' + k);
+});
+
 // Комикс и опорная фраза есть у каждого модуля, рисунок — у каждой группы и уровня
 vm.runInContext(fs.readFileSync(path.join(root, 'js/visuals.js'), 'utf8'), ctx, { filename: 'js/visuals.js' });
 C.modules.forEach((m) => {

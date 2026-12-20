@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VASP Compliance Academy</title>
 <script id="boot">
-window.APP_VERSION = "8f704e6ee6";
+window.APP_VERSION = "ead006778e";
 (function () {
   if (location.protocol === "file:") return;
   // Если на сервере уже новая версия, а браузер показал старую из кэша, перезагрузить в обход кэша.
@@ -2028,7 +2028,7 @@ CONTENT.modules.push(
 <li><b>Self-disclosure</b>: смягчение при добровольном раскрытии и сотрудничестве.</li>
 <li><b>США 2025–2026:</b> SEC отказалась от ряда дел против криптоплощадок, но уголовное преследование по BSA, санкциям и отмыванию продолжается (Samourai, Tornado Cash), FinCEN применяет §311 (Huione). Смягчение рыночного надзора ≠ смягчение AML.</li>
 </ul>
-<div class="callout warn"><div class="callout-title">Для Lead</div>Регуляторная стратегия — не «избегать проверок», а <b>строить предсказуемость</b>: понятная программа, прозрачные отношения, быстрое устранение gaps. Enforcement дешевле предотвращать: стоимость программы << стоимость штрафа + репутации + отзыва лицензии.</div>
+<div class="callout warn"><div class="callout-title">Для Lead</div>Регуляторная стратегия — не «избегать проверок», а <b>строить предсказуемость</b>: понятная программа, прозрачные отношения, быстрое устранение gaps. Enforcement дешевле предотвращать: стоимость программы намного меньше стоимости штрафа + репутации + отзыва лицензии.</div>
 <h2>Мониторинг регуляторных изменений</h2>
 <p>Процесс: horizon scanning (первоисточники, консультации, enforcement) → impact assessment (что меняется для нас) → implementation (политики, системы, обучение) → verification. Ответственный — regulatory affairs/CCO; частота — постоянно; отчётность руководству. Подробнее — модуль «Поддержание знаний эксперта».</p>`
     }
@@ -17123,6 +17123,12 @@ CONTENT.groupArt = {
 CONTENT.levelArt = { foundation: "book", specialist: "gear", senior: "search", expert: "target" };
 </script>
 <script>
+/* Создаёт tools/voice.js, вручную не править. h — версия записи, n — знаков в уроке, t — секунда, на которой кончается каждый абзац. */
+CONTENT.audio = {
+  "f-vasp/0": {"h":"4955e114","n":2766,"t":[2.1,17.2,21.4,26.6,29.1,37.4,47.7,76.1,104.8,107.3,109.3,116.8,122.3,126.9,133.5,138.2,147.9,160.8,173.7,179.4,181.7,202.6,217]}
+};
+</script>
+<script>
 /* Иллюстрации: набор рисунков в одном стиле и всё, что из них собирается — комикс модуля, карта урока, маршрут группы.
    Рисунок — строка фигур через «;» в поле 64×64: «M…» — контур, «*» впереди — с заливкой, «o x y r» — круг.
    Имя вида «#80%» рисует крупное число, «@EU» — код страны, «$₿» — монету со знаком. */
@@ -17603,12 +17609,43 @@ window.VIS = (function () {
       P.opts.map((x) => { const n = P.got.indexOf(x); return '<button class="pp' + (n >= 0 ? " ok" : x === P.wrong ? " bad" : "") + '" data-action="play-pick" data-idx="' + x + '"' + (n >= 0 ? " disabled" : "") + ">" + (n >= 0 ? '<i>' + (n + 1) + "</i>" : "") + V.glyph(f[x].g, f[x].t) + "<span>" + esc(f[x].c) + "</span></button>"; }).join("") + "</div>" + hint + "</div></div>";
   }
 
-  /* ---------- озвучка урока голосом браузера ---------- */
+  /* ---------- озвучка урока: готовая запись (audio/, данные в js/data-audio.js), без неё — голос браузера ---------- */
   const RATES = [1, 1.25, 1.5, 0.8], synth = window.speechSynthesis;
-  let A = { on: false, i: 0, rate: 0, run: 0 };
+  let A = { on: false, i: 0, rate: 0, run: 0 }, AU = null; // AU — проигрыватель записи
   function audioBlocks() {
     const sel = "h2,h3,p,li,tr,pre,.callout,figcaption", root = $(".lesson-body"); if (!root) return [];
     return [...root.querySelectorAll(sel)].filter((el) => { const up = el.parentElement.closest(sel); return !up || !root.contains(up); });
+  }
+  // Запись годится, только если урок с тех пор не менялся: сверяем число абзацев и знаков.
+  function recordOf() {
+    const [route, id, n] = location.hash.replace(/^#\//, "").split("/"); if (route !== "lesson" || A.noFile) return null;
+    const key = id + "/" + (n || 0), r = (C.audio || {})[key]; if (!r) return null;
+    const list = audioBlocks(); if (list.length !== r.t.length) return null;
+    const len = list.reduce((s, el) => s + rawText(el).length, 0);
+    return len === r.n ? { src: "audio/" + key.replace("/", "-") + ".mp3?v=" + r.h, t: r.t } : null;
+  }
+  function rawText(el) {
+    if (el.dataset.h) return el.dataset.h + ".";
+    return (el.tagName === "TR" ? [...el.cells].map((c) => c.textContent.trim()).join(". ") : el.textContent).replace(/\s+/g, " ").trim();
+  }
+  function highlight(el) {
+    document.querySelectorAll(".speaking").forEach((e) => e.classList.remove("speaking")); if (!el) return;
+    el.classList.add("speaking");
+    const box = el.getBoundingClientRect(); if (box.top < 60 || box.bottom > innerHeight - 90) el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  function playRecord(rec) {
+    if (!AU) {
+      const au = AU = new Audio(rec.src); let cur = -1;
+      au.addEventListener("timeupdate", () => {
+        if (au !== AU || !A.on) return;
+        const i = rec.t.findIndex((x) => x > au.currentTime); if (i < 0 || (i === cur && $(".speaking"))) return;
+        cur = i; highlight(audioBlocks()[i]);
+      });
+      au.addEventListener("ended", () => { if (au === AU) { AU = null; audioStop(); } });
+      au.addEventListener("error", () => { if (au === AU) { AU = null; A.noFile = true; const was = A.on; audioStop(); if (was) audioPlay(); } });
+    }
+    A.on = true; AU.playbackRate = RATES[A.rate]; audioLabel();
+    AU.play().catch((e) => { if (e.name === "NotAllowedError") audioStop(); });
   }
   function blockText(el) {
     if (el.dataset.h) return el.dataset.h + ".";
@@ -17616,21 +17653,20 @@ window.VIS = (function () {
     return t.replace(/[→⇒]/g, ", ").replace(/≥/g, " не меньше ").replace(/≤/g, " не больше ").replace(/\s+/g, " ").trim();
   }
   function audioStop() {
-    if (synth) synth.cancel(); A.on = false; A.run++;
+    if (synth) synth.cancel(); if (AU) AU.pause(); A.on = false; A.run++;
     document.querySelectorAll(".speaking").forEach((e) => e.classList.remove("speaking")); audioLabel();
   }
-  function audioLabel() { const b = $("#audio-toggle"); if (b) b.textContent = A.on ? "⏸ Пауза" : A.i ? "▶ Продолжить" : "🎧 Слушать урок"; const r = $("#audio-rate"); if (r) r.textContent = "×" + String(RATES[A.rate]).replace(".", ","); }
+  function audioLabel() { const b = $("#audio-toggle"); if (b) b.textContent = A.on ? "⏸ Пауза" : A.i || AU ? "▶ Продолжить" : "🎧 Слушать урок"; const r = $("#audio-rate"); if (r) r.textContent = "×" + String(RATES[A.rate]).replace(".", ","); }
   function audioPlay() {
+    const rec = AU ? { src: "", t: [] } : recordOf(); if (rec) return playRecord(rec);
     if (!synth) return toast("Этот браузер не умеет читать вслух");
     const voices = synth.getVoices(), ru = voices.find((v) => /^ru/i.test(v.lang));
     if (voices.length && !ru) return toast("В системе нет русского голоса. Добавьте его в настройках речи");
     synth.cancel(); A.on = true; const run = ++A.run; audioLabel();
     const step = () => {
       if (run !== A.run) return;
-      document.querySelectorAll(".speaking").forEach((e) => e.classList.remove("speaking"));
       const el = audioBlocks()[A.i]; if (!el) { A.i = 0; return audioStop(); }
-      el.classList.add("speaking");
-      const box = el.getBoundingClientRect(); if (box.top < 60 || box.bottom > innerHeight - 90) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      highlight(el);
       // Длинный текст браузеры обрывают, поэтому читаем по предложениям.
       const parts = (blockText(el).match(/[^.!?;]+[.!?;]*\s*/g) || []).reduce((a, s) => { if (a.length && (a[a.length - 1] + s).length < 180) a[a.length - 1] += s; else a.push(s); return a; }, []);
       const say = (k) => {
@@ -18086,7 +18122,7 @@ window.VIS = (function () {
     const parts = h.replace(/^#\//, "").split("/");
     const route = parts[0]; const arg = parts[1]; const arg2 = parts[2];
     let html = "", nav = route;
-    audioStop(); A.i = 0;
+    audioStop(); A.i = 0; A.noFile = false; AU = null;
     const target = ["module", "lesson", "quiz", "cards", "play"].includes(route) ? moduleById(arg) : null;
     if (target && !moduleOpen(target)) { html = viewLocked(target); nav = "program"; }
     else switch (route) {
@@ -18251,7 +18287,7 @@ window.VIS = (function () {
       case "start-play": P = initPlay(id); go("#/play/" + id); break;
       case "play-pick": if (P) { playPick(idx); render(); } break;
       case "audio-toggle": if (A.on) audioStop(); else audioPlay(); break;
-      case "audio-rate": { A.rate = (A.rate + 1) % RATES.length; if (A.on) audioPlay(); else audioLabel(); break; }
+      case "audio-rate": { A.rate = (A.rate + 1) % RATES.length; if (AU) AU.playbackRate = RATES[A.rate]; if (A.on && !AU) audioPlay(); else audioLabel(); break; }
       case "goto-section": { const h = document.querySelectorAll(".lesson-body h2")[idx]; if (h) h.scrollIntoView({ behavior: "smooth" }); break; }
       case "start-mini": Q = initMini(id); go("#/mini/" + id); break;
       case "mini-retry": Q = initMini(Q.id); render(); break;
