@@ -1,6 +1,7 @@
 // Озвучка уроков: текст урока → Gemini TTS → audio/<модуль>-<урок>.mp3 и запись в js/data-audio.js.
 // Запуск: node tools/voice.js f-vasp/0 f-vasp/1   — указанные уроки
 //         node tools/voice.js --next 8            — следующие 8 неозвученных или изменённых, по порядку программы
+//         node tools/voice.js --check f-vasp/0    — только сверить запись с текстом
 // Нужны ffmpeg и ключ Google AI Studio в voice/google-key.txt (папка voice/ в репозиторий не входит).
 // После озвучки: node tools/build.js
 const fs = require("fs"), path = require("path"), vm = require("vm"), { execFileSync } = require("child_process"), { createHash } = require("crypto");
@@ -17,7 +18,10 @@ const WORDS = {
   PoW: "пруф-оф-ворк", PoS: "пруф-оф-стейк", DeCripto: "декрипто", UMA: "ума", SAMA: "сама", OSINT: "осинт", CoinJoin: "коинджойн", II: "два", III: "три", ART: "эй-ар-ти", STOR: "стор", AND: "энд", OR: "ор",
 };
 const LETTERS = { A: "эй", B: "би", C: "си", D: "ди", E: "и", F: "эф", G: "джи", H: "эйч", I: "ай", J: "джей", K: "кей", L: "эл", M: "эм", N: "эн", O: "о", P: "пи", Q: "кью", R: "ар", S: "эс", T: "ти", U: "ю", V: "ви", W: "дабл-ю", X: "экс", Y: "вай", Z: "зет" };
+// Английские выражения, которые голос читает неровно.
+const PHRASES = [[/counterparty due diligence/gi, "каунтерпа\u0301рти дью ди\u0301лидженс"], [/counterparty/gi, "каунтерпа\u0301рти"], [/due diligence/gi, "дью ди\u0301лидженс"], [/travel rule/gi, "трэ\u0301вел рул"], [/nested exchanges/gi, "не\u0301стед иксче\u0301йнджез"], [/self-hosted/gi, "селф-хо\u0301стед"]];
 function speech(t) {
+  PHRASES.forEach(([re, to]) => { t = t.replace(re, to); });
   return t
     .replace(/\bR\.\s?(\d+)/g, "рекомендация $1").replace(/\bIO\.\s?(\d+)/g, "ай-о $1")
     .replace(/(?<![A-Za-z])[A-Z][A-Za-z]*[A-Z][A-Za-z]*(?![A-Za-z])/g, (w) => WORDS[w] || (/^[A-Z]+$/.test(w) ? [...w].map((c) => LETTERS[c]).join("-") : w))
@@ -116,6 +120,18 @@ function ends(said, pcm) {
   return res.concat(total);
 }
 
+// Сверка записи с текстом: другая модель слушает файл и перечисляет расхождения.
+async function check(l, key) {
+  const body = { contents: [{ parts: [{ inlineData: { mimeType: "audio/mp3", data: fs.readFileSync(at("audio", l.key.replace("/", "-") + ".mp3")).toString("base64") } },
+    { text: "Сравни запись с текстом. Перечисли только то, что слышно отчётливо: пропущенные, лишние или заменённые слова, неверные ударения, искажения звука. Формат строки: [м:сс] в тексте «…» — слышно «…». Сокращения намеренно записаны русскими буквами, это не ошибка. Если расхождений нет, ответь: НЕТ.\n\n" + l.said.join("\n") }] }], generationConfig: { temperature: 0 } };
+  for (const m of ["gemini-flash-latest", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-2.5-flash"]) {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", { method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) continue;
+    const j = await r.json(); return j.candidates[0].content.parts.map((p) => p.text || "").join("").trim();
+  }
+  return "сверить не удалось: модель недоступна";
+}
+
 async function voice(l, key) {
   const parts = [[]]; let len = 0;
   l.said.forEach((t) => { if (len + t.length > PART) { parts.push([]); len = 0; } parts[parts.length - 1].push(t); len += t.length; });
@@ -138,13 +154,14 @@ async function voice(l, key) {
 
 module.exports = { lessons, speech, blocks };
 if (require.main === module) (async () => {
-  const args = process.argv.slice(2), next = args[0] === "--next" ? +args[1] || 8 : 0;
+  const args = process.argv.slice(2).filter((a) => a !== "--check"), checkOnly = process.argv.includes("--check"), next = args[0] === "--next" ? +args[1] || 8 : 0;
   const fresh = (l) => audio[l.key] && audio[l.key].h === l.h && fs.existsSync(at("audio", l.key.replace("/", "-") + ".mp3"));
   const todo = next ? lessons.filter((l) => !fresh(l)).slice(0, next) : args.filter((a) => a !== "--text").map((a) => lessons.find((l) => l.key === a) || (console.error("нет урока " + a), process.exit(1)));
   if (args.includes("--text")) return todo.forEach((l) => console.log(l.said.join("\n\n")));
   if (!todo.length) return console.log("Озвучивать нечего.");
   const f = at("voice", "google-key.txt"), key = fs.existsSync(f) ? fs.readFileSync(f, "utf8").replace(/^\uFEFF/, "").trim() : "";
   if (!key) { console.error("Нет ключа в voice/google-key.txt"); process.exit(1); }
-  for (const l of todo) { try { await voice(l, key); } catch (e) { console.error(l.key + ": " + e.message); process.exitCode = 1; if (e.limit) break; } }
+  if (checkOnly) { for (const l of todo) console.log(l.key + ": " + await check(l, key)); return; }
+  for (const l of todo) { try { await voice(l, key); console.log("сверка: " + await check(l, key)); } catch (e) { console.error(l.key + ": " + e.message); process.exitCode = 1; if (e.limit) break; } }
   console.log("Озвучено уроков: " + lessons.filter(fresh).length + " из " + lessons.length);
 })();
