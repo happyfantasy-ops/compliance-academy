@@ -20,11 +20,14 @@ const WORDS = {
 const LETTERS = { A: "эй", B: "би", C: "си", D: "ди", E: "и", F: "эф", G: "джи", H: "эйч", I: "ай", J: "джей", K: "кей", L: "эл", M: "эм", N: "эн", O: "о", P: "пи", Q: "кью", R: "ар", S: "эс", T: "ти", U: "ю", V: "ви", W: "дабл-ю", X: "экс", Y: "вай", Z: "зет" };
 // Английские выражения, которые голос читает неровно.
 const PHRASES = [[/counterparty due diligence/gi, "каунтерпа\u0301рти дью ди\u0301лидженс"], [/counterparty/gi, "каунтерпа\u0301рти"], [/due diligence/gi, "дью ди\u0301лидженс"], [/travel rule/gi, "трэ\u0301вел рул"], [/nested exchanges/gi, "не\u0301стед иксче\u0301йнджез"], [/self-hosted/gi, "селф-хо\u0301стед"]];
+const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 function speech(t) {
   PHRASES.forEach(([re, to]) => { t = t.replace(re, to); });
   return t
     .replace(/\bR\.\s?(\d+)/g, "рекомендация $1").replace(/\bIO\.\s?(\d+)/g, "ай-о $1")
     .replace(/(?<![A-Za-z])[A-Z][A-Za-z]*[A-Z][A-Za-z]*(?![A-Za-z])/g, (w) => WORDS[w] || (/^[A-Z]+$/.test(w) ? [...w].map((c) => LETTERS[c]).join("-") : w))
+    .replace(/(?<!\d)(\d{2})\.(\d{2})\.((?:19|20)\d\d)(?!\d|\s?г)/g, (m, d, mo, y) => (MONTHS[+mo - 1] ? +d + " " + MONTHS[+mo - 1] + " " + y + " года" : m))
+    .replace(/\s=\s/g, " — это ").replace(/\s\+\s/g, " плюс ").replace(/§\s?/g, "параграф ")
     .replace(/[→⇒]/g, ", ").replace(/≥/g, " не меньше ").replace(/≤/g, " не больше ").replace(/≈|~/g, " примерно ").replace(/≠/g, " не равно ").replace(/ПО(?![А-ЯЁа-яё])/g, "пэ-о").replace(/ЕС(?![А-ЯЁа-яё])/g, "е-эс")
     .replace(/((?:январ|феврал|апрел|июн|июл|сентябр|октябр|ноябр|декабр)[ья]|марта?|ма[йя]|августа?)\s((?:19|20)\d\d)(?!\d|\s?г)/gi, "$1 $2 года")
     .replace(/([а-яё)])\s?\/\s?([а-яё])/gi, "$1 или $2").replace(/(^|[^а-яё])и или или/gi, "$1или").replace(/(^|[^а-яё])см\.\s/gi, "$1смотрите ").replace(/(^|[^а-яё])ст\.\s/gi, "$1статья ").replace(/<|>/g, " ").replace(/\?\./g, "?").replace(/\s+/g, " ").trim();
@@ -124,10 +127,11 @@ function ends(said, pcm) {
 async function check(l, key) {
   const body = { contents: [{ parts: [{ inlineData: { mimeType: "audio/mp3", data: fs.readFileSync(at("audio", l.key.replace("/", "-") + ".mp3")).toString("base64") } },
     { text: "Сравни запись с текстом. Перечисли только то, что слышно отчётливо: пропущенные, лишние или заменённые слова, неверные ударения, искажения звука. Формат строки: [м:сс] в тексте «…» — слышно «…». Сокращения намеренно записаны русскими буквами, это не ошибка. Если расхождений нет, ответь: НЕТ.\n\n" + l.said.join("\n") }] }], generationConfig: { temperature: 0 } };
-  for (const m of ["gemini-flash-latest", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-2.5-flash"]) {
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", { method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) continue;
-    const j = await r.json(); return j.candidates[0].content.parts.map((p) => p.text || "").join("").trim();
+  for (const m of ["gemini-3.7-flash", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]) {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", { method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) }).catch(() => null);
+    if (!r || !r.ok) continue;
+    const j = await r.json().catch(() => null); if (!j || !j.candidates || !j.candidates[0].content) continue;
+    return j.candidates[0].content.parts.map((p) => p.text || "").join("").trim();
   }
   return "сверить не удалось: модель недоступна";
 }
