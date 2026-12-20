@@ -3,11 +3,12 @@
   "use strict";
   const PASS = 80;
   const STORE_KEY = "vasp-academy-v1";
-  const C = window.CONTENT;
+  const C = window.CONTENT, V = window.VIS;
+  const NOTE_MAX = 3000, REP_DAYS = [1, 3, 7, 16, 35, 90], DAY = 86400000;
 
   /* ---------- state ---------- */
   function defaultState() {
-    return { v: 1, onboarded: false, focus: { all: true, ids: [] }, unlockAll: false, read: {}, quiz: {}, mini: {}, exam: {}, cases: {} };
+    return { v: 1, onboarded: false, focus: { all: true, ids: [] }, unlockAll: false, read: {}, quiz: {}, mini: {}, exam: {}, cases: {}, notes: {}, rep: {} };
   }
   /* Прогресс из localStorage или файла импорта: берём только известные поля и проверенные типы. */
   function cleanState(p) {
@@ -21,6 +22,12 @@
     const read = obj(p.read);
     C.modules.forEach((m) => { if (Array.isArray(read[m.id])) d.read[m.id] = m.lessons.map((_, i) => i).filter((i) => read[m.id].includes(i)); });
     d.quiz = scores(p.quiz, C.modules); d.mini = scores(p.mini, Object.values(C.groups || {}).flat()); d.exam = scores(p.exam, C.levels); d.cases = scores(p.cases, C.cases);
+    // Заметки «своими словами» и график повторения карточек: box — ступень, due — когда повторить.
+    const notes = obj(p.notes), rep = obj(p.rep);
+    C.modules.forEach((m) => {
+      if (typeof notes[m.id] === "string" && notes[m.id].trim()) d.notes[m.id] = notes[m.id].slice(0, NOTE_MAX);
+      const r = rep[m.id]; if (r && typeof r === "object" && Number.isFinite(r.due)) d.rep[m.id] = { box: Math.max(0, Math.min(REP_DAYS.length - 1, Math.floor(Number(r.box)) || 0)), due: r.due };
+    });
     return d;
   }
   let S = load();
@@ -229,8 +236,157 @@
       const p = S.mini[Q.id] || { best: 0, attempts: 0 }; S.mini[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
     } else {
       const p = S.quiz[Q.id] || { best: 0, attempts: 0 }; S.quiz[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
+      if (pct >= PASS && !S.rep[Q.id]) S.rep[Q.id] = { box: 0, due: Date.now() + REP_DAYS[0] * DAY };
     }
     save();
+  }
+
+  /* ---------- карточки для повторения ---------- */
+  // Карточка, которую не вспомнили, возвращается в конец стопки. Модуль повторяют через 1, 3, 7, 16, 35 и 90 дней.
+  let D = null;
+  function dueModules() { const now = Date.now(); return C.modules.filter((m) => S.rep[m.id] && S.rep[m.id].due <= now && passed(m.id)); }
+  function cardsOf(m) {
+    const c = V.comicOf(m.id), list = m.quiz.map((x) => ({ q: esc(x.q), a: esc(x.options[x.correct]), ex: esc(x.explain), from: m.title }));
+    if (c) list.push({ q: '<span class="art-row">' + c.frames.map((f) => V.glyph(f.g, f.t)).join("") + "</span>Расскажите историю по рисункам. Какая у неё опорная фраза?", a: esc(c.hook), ex: c.frames.map((f) => esc(f.c)).join(" → "), from: m.title });
+    return shuffle(list);
+  }
+  function initCards(id) {
+    const m = moduleById(id), g = m ? null : groupById(id); if (!m && !g) return null;
+    const list = m ? cardsOf(m) : shuffle(g.mods.filter(moduleOpen).flatMap(cardsOf)).slice(0, 20);
+    return { id, title: m ? m.title : g.title, back: m ? "#/module/" + id : "#/group/" + id, single: !!m, list, total: list.length, first: 0, seen: 0, flip: false, done: !list.length };
+  }
+  function answerCard(ok) {
+    const card = D.list.shift();
+    if (!card.again && ok) D.first++;
+    D.seen++; D.flip = false;
+    if (!ok) { card.again = true; D.list.push(card); }
+    if (D.list.length) return;
+    D.done = true;
+    if (!D.single) return;
+    const r = S.rep[D.id], good = D.first / D.total >= PASS / 100, now = Date.now();
+    if (!r || r.due <= now || !good) { const box = good ? Math.min(REP_DAYS.length - 1, r ? r.box + 1 : 1) : 0; S.rep[D.id] = { box, due: now + REP_DAYS[box] * DAY }; save(); }
+  }
+  function repText(id) { const r = S.rep[id]; if (!r) return ""; const d = Math.ceil((r.due - Date.now()) / DAY); return d <= 0 ? "Пора повторить сегодня." : "Следующее повторение — через " + d + " " + plural(d, "день", "дня", "дней") + "."; }
+  function renderCards() {
+    const head = '<div class="quiz-wrap"><div class="crumb"><a href="#/program">Программа</a> / <a href="' + D.back + '">' + esc(D.title) + "</a> / Карточки</div>";
+    if (D.done) {
+      const next = dueModules().find((m) => m.id !== D.id);
+      return head + '<div class="card" style="text-align:center">' + V.glyph("check", "ok") + "<h2>Стопка разобрана</h2><p class=\"muted\">С первого раза вспомнили " + D.first + " из " + D.total + ". " + (D.single ? repText(D.id) : "") + '</p><div class="row" style="justify-content:center">' +
+        (next ? '<button class="btn" data-action="start-cards" data-id="' + next.id + '">Следующий на сегодня →</button>' : "") + '<button class="btn secondary" data-action="start-cards" data-id="' + D.id + '">Ещё раз</button><a class="btn secondary" href="' + D.back + '">Назад</a></div></div></div>';
+    }
+    const c = D.list[0];
+    return head + '<div class="card flash' + (D.flip ? " flip" : "") + '"><div class="spread"><span class="xs muted">' + esc(c.from) + '</span><span class="badge">осталось ' + D.list.length + '</span></div><div class="flash-q">' + c.q + "</div>" +
+      (D.flip ? '<div class="flash-a"><b>' + c.a + "</b><p>" + c.ex + '</p></div><div class="row" style="justify-content:center"><button class="btn secondary" data-action="card-no">Повторить ещё</button><button class="btn" data-action="card-yes">Вспомнил(а)</button></div>'
+        : '<p class="small muted">Сначала ответьте вслух, потом откройте.</p><div class="row" style="justify-content:center"><button class="btn" data-action="card-flip">Показать ответ</button></div>') + "</div></div>";
+  }
+
+  /* ---------- упражнение по комиксу: подобрать подписи, затем расставить кадры ---------- */
+  let P = null;
+  function initPlay(id) {
+    const m = moduleById(id), c = m && V.comicOf(id); if (!c) return null;
+    const perm = () => { let p; do p = shuffle([0, 1, 2, 3]); while (p.every((x, i) => x === i)); return p; };
+    return { id, c, stage: "match", pics: perm(), opts: perm(), got: [], miss: 0, wrong: -1 };
+  }
+  function playPick(i) {
+    const want = P.stage === "match" ? P.pics[P.got.length] : P.got.length;
+    if (i !== want) { P.miss++; P.wrong = i; return; }
+    P.got.push(i); P.wrong = -1;
+    if (P.got.length < 4) return;
+    if (P.stage === "match" && P.c.ordered) { P.stage = "order"; P.got = []; } else P.stage = "done";
+  }
+  function renderPlay() {
+    const m = moduleById(P.id), head = '<div class="quiz-wrap"><div class="crumb"><a href="#/program">Программа</a> / <a href="#/module/' + P.id + '">' + esc(m.title) + "</a> / Упражнение</div>";
+    if (P.stage === "done") return head + '<div class="card"><h2 class="mt0" style="text-align:center">' + (P.miss ? "Собрано. Ошибок: " + P.miss : "Собрано без ошибок 🎯") + "</h2>" + V.comic(P.id) + '<div class="row" style="justify-content:center"><button class="btn secondary" data-action="start-play" data-id="' + P.id + '">Ещё раз</button><button class="btn" data-action="start-cards" data-id="' + P.id + '">🔁 К карточкам</button><a class="btn secondary" href="#/module/' + P.id + '">К модулю</a></div></div></div>';
+    const f = P.c.frames, hint = P.wrong >= 0 ? '<p class="play-hint" role="status">Не подходит, попробуйте другой вариант.</p>' : "";
+    if (P.stage === "match") return head + '<div class="card"><h2 class="mt0">Подберите подпись к рисунку</h2><div class="play-pics">' +
+      P.pics.map((x, i) => '<div class="pp' + (i === P.got.length ? " now" : i < P.got.length ? " ok" : "") + '">' + V.glyph(f[x].g, f[x].t) + "<span>" + (i < P.got.length ? esc(f[x].c) : i === P.got.length ? "?" : "") + "</span></div>").join("") + "</div>" + hint +
+      '<div class="quiz-opts">' + P.opts.filter((x) => !P.got.includes(x)).map((x) => '<button class="quiz-opt' + (x === P.wrong ? " bad" : "") + '" data-action="play-pick" data-idx="' + x + '">' + esc(f[x].c) + "</button>").join("") + "</div></div></div>";
+    return head + '<div class="card"><h2 class="mt0">Восстановите порядок</h2><p class="small muted">Нажимайте кадры от первого к последнему.</p><div class="play-pics">' +
+      P.opts.map((x) => { const n = P.got.indexOf(x); return '<button class="pp' + (n >= 0 ? " ok" : x === P.wrong ? " bad" : "") + '" data-action="play-pick" data-idx="' + x + '"' + (n >= 0 ? " disabled" : "") + ">" + (n >= 0 ? '<i>' + (n + 1) + "</i>" : "") + V.glyph(f[x].g, f[x].t) + "<span>" + esc(f[x].c) + "</span></button>"; }).join("") + "</div>" + hint + "</div></div>";
+  }
+
+  /* ---------- озвучка урока голосом браузера ---------- */
+  const RATES = [1, 1.25, 1.5, 0.8], synth = window.speechSynthesis;
+  let A = { on: false, i: 0, rate: 0, run: 0 };
+  function audioBlocks() {
+    const sel = "h2,h3,p,li,tr,pre,.callout,figcaption", root = $(".lesson-body"); if (!root) return [];
+    return [...root.querySelectorAll(sel)].filter((el) => { const up = el.parentElement.closest(sel); return !up || !root.contains(up); });
+  }
+  function blockText(el) {
+    if (el.dataset.h) return el.dataset.h + ".";
+    const t = el.tagName === "TR" ? [...el.cells].map((c) => c.textContent.trim()).join(". ") : el.innerText;
+    return t.replace(/[→⇒]/g, ", ").replace(/≥/g, " не меньше ").replace(/≤/g, " не больше ").replace(/\s+/g, " ").trim();
+  }
+  function audioStop() {
+    if (synth) synth.cancel(); A.on = false; A.run++;
+    document.querySelectorAll(".speaking").forEach((e) => e.classList.remove("speaking")); audioLabel();
+  }
+  function audioLabel() { const b = $("#audio-toggle"); if (b) b.textContent = A.on ? "⏸ Пауза" : A.i ? "▶ Продолжить" : "🎧 Слушать урок"; const r = $("#audio-rate"); if (r) r.textContent = "×" + String(RATES[A.rate]).replace(".", ","); }
+  function audioPlay() {
+    if (!synth) return toast("Этот браузер не умеет читать вслух");
+    const voices = synth.getVoices(), ru = voices.find((v) => /^ru/i.test(v.lang));
+    if (voices.length && !ru) return toast("В системе нет русского голоса. Добавьте его в настройках речи");
+    synth.cancel(); A.on = true; const run = ++A.run; audioLabel();
+    const step = () => {
+      if (run !== A.run) return;
+      document.querySelectorAll(".speaking").forEach((e) => e.classList.remove("speaking"));
+      const el = audioBlocks()[A.i]; if (!el) { A.i = 0; return audioStop(); }
+      el.classList.add("speaking");
+      const box = el.getBoundingClientRect(); if (box.top < 60 || box.bottom > innerHeight - 90) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      // Длинный текст браузеры обрывают, поэтому читаем по предложениям.
+      const parts = (blockText(el).match(/[^.!?;]+[.!?;]*\s*/g) || []).reduce((a, s) => { if (a.length && (a[a.length - 1] + s).length < 180) a[a.length - 1] += s; else a.push(s); return a; }, []);
+      const say = (k) => {
+        if (run !== A.run) return;
+        if (k >= parts.length) { A.i++; return step(); }
+        const u = new SpeechSynthesisUtterance(parts[k]); u.lang = "ru-RU"; if (ru) u.voice = ru; u.rate = RATES[A.rate];
+        u.onend = () => say(k + 1);
+        u.onerror = (e) => { if (run === A.run && e.error !== "interrupted" && e.error !== "canceled") { audioStop(); toast("Не удалось включить озвучку"); } };
+        synth.speak(u);
+      };
+      say(0);
+    };
+    step();
+  }
+
+  /* ---------- урок и модуль в картинках ---------- */
+  function headsOf(html) { return [...html.matchAll(/<h2>([\s\S]*?)<\/h2>/g)].map((x) => plain(x[1])); }
+  function illustrate(html, id) {
+    let i = 0;
+    return html.replace(/<h2>([\s\S]*?)<\/h2>/g, (_, t) => { const p = plain(t); return '<h2 data-h="' + esc(p) + '"><span class="h-ico">' + V.glyph(V.glyphFor(p, id, i++)) + "</span><span>" + t + "</span></h2>"; });
+  }
+  // Короткий ответ для самопроверки: начало раздела, обрезанное по предложению.
+  function gist(part) {
+    const t = plain(part); if (t.length <= 260) return t;
+    const cut = t.slice(0, 260), dot = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+    return dot > 60 ? cut.slice(0, dot + 1) : cut.slice(0, cut.lastIndexOf(" ")) + "…";
+  }
+  function recallBlock(html, id) {
+    const parts = html.split(/(?=<h2>)/).filter((p) => p.startsWith("<h2>")); if (!parts.length) return "";
+    return '<div class="card mt16 recall"><b>🧠 Вспомните без подсказки</b><p class="small muted">Не возвращаясь к тексту, скажите вслух, что помните о каждом разделе. Потом откройте и сравните.</p>' + parts.map((p, i) => {
+      const h = /^<h2>([\s\S]*?)<\/h2>/.exec(p), t = plain(h[1]);
+      return "<details><summary>" + V.glyph(V.glyphFor(t, id, i)) + "<span>" + esc(t) + "</span></summary><p>" + esc(gist(p.slice(h[0].length))) + "</p></details>";
+    }).join("") + "</div>";
+  }
+  function noteBlock(id) {
+    return '<div class="card mt16"><label for="note-' + id + '"><b>✍️ Своими словами</b></label><p class="small muted">Объясните тему коллеге в двух-трёх предложениях или придумайте свой пример. Текст хранится только в вашем браузере.</p><textarea class="note" id="note-' + id + '" data-note="' + id + '" maxlength="' + NOTE_MAX + '" rows="4">' + esc(S.notes[id] || "") + "</textarea></div>";
+  }
+  function practiceRow(id) {
+    return '<div class="row practice"><button class="btn secondary" data-action="start-play" data-id="' + id + '">🧩 Собрать историю</button><button class="btn secondary" data-action="start-cards" data-id="' + id + '">🔁 Карточки</button><span class="xs muted">' + repText(id) + "</span></div>";
+  }
+  function leadGlyph(m) { return V.glyph(V.signOf(m.id)); }
+  // Маршрут группы: модули по порядку и мини-экзамен в конце.
+  function groupMap(g) {
+    return '<ol class="gmap">' + g.mods.map((m, i) => {
+      const st = passed(m.id) ? "done" : moduleOpen(m) ? "open" : "shut";
+      return '<li class="' + st + '"><button data-action="open-module" data-id="' + m.id + '" title="' + esc(m.title) + '" aria-label="' + (i + 1) + ". " + esc(m.title) + (st === "done" ? ", пройден" : st === "shut" ? ", закрыт" : "") + '">' + leadGlyph(m) + "</button></li>";
+    }).join("") + '<li class="' + (miniPassed(g.id) ? "done" : miniAvailable(g) ? "open" : "shut") + ' fin"><span title="Мини-экзамен">' + V.glyph("target") + "</span></li></ol>";
+  }
+  function viewGroup(id) {
+    const g = groupById(id); if (!g) return '<div class="empty">Группа не найдена.</div>';
+    return '<div class="crumb"><a href="#/program">Программа</a> / ' + esc(levelById(g.level).title) + '</div><div class="g-hero">' + V.glyph((C.groupArt || {})[id] || "book") + "<div><h1>" + esc(g.title) + '</h1><p class="page-sub mb0">Вся группа в картинках: пройдите взглядом маршрут, вспомните историю каждого модуля, потом проверьте себя.</p></div></div>' + groupMap(g) +
+      (g.mods.some(moduleOpen) ? '<div class="row practice"><button class="btn" data-action="start-cards" data-id="' + id + '">🔁 Карточки по всей группе</button></div>' : '<p class="small muted">🔒 Карточки откроются вместе с модулями группы.</p>') +
+      g.mods.map((m, i) => { const c = V.comicOf(m.id); return '<div class="g-sum" data-action="open-module" data-id="' + m.id + '"><span class="art-row">' + (c ? c.frames.map((f) => V.glyph(f.g, f.t)).join("") : "") + "</span><div><b>" + (i + 1) + ". " + esc(m.title) + "</b><div>" + esc(c ? c.hook : m.summary) + "</div></div></div>"; }).join("") +
+      '<div class="mt16">' + miniRow(g) + "</div>";
   }
 
   /* ---------- case engine ---------- */
@@ -273,7 +429,7 @@
     let main;
     if (K.stepIdx === -1) {
       main = '<div class="card"><div class="crumb"><a href="#/cases">Кейсы</a> / ' + esc(c.title) + "</div>" +
-        '<h1>' + esc(c.title) + '</h1><div class="row mb0" style="margin:8px 0 16px"><span class="badge">' + esc(c.difficulty) + "</span>" +
+        '<h1>' + esc(c.title) + '</h1><div class="art-row">' + [c.title].concat(c.evidence.map((e) => e.label)).slice(0, 5).map((t) => V.glyph(V.glyphFor(t, "", 0))).join("") + '</div><div class="row mb0" style="margin:8px 0 16px"><span class="badge">' + esc(c.difficulty) + "</span>" +
         '<span class="badge">' + levelById(c.level).icon + " " + esc(levelById(c.level).title) + "</span>" +
         (c.jur || []).map((j) => { const jj = jurById(j); return jj ? '<span class="badge focus">' + jj.flag + " " + esc(jj.short) + "</span>" : ""; }).join("") + "</div>" +
         '<div class="lesson-body">' + c.scenario + "</div>" +
@@ -338,7 +494,7 @@
     const levels = C.levels.map((l) => {
       const unlocked = levelUnlocked(l.id); const pr = levelProgress(l.id); const comp = levelCompleted(l.id);
       return '<div class="card level-card ' + (unlocked ? "" : "locked") + '" style="--lc:' + l.color + '" ' + (unlocked ? 'data-action="open-level" data-id="' + l.id + '"' : "") + '>' +
-        '<div class="level-num">' + l.icon + " Уровень " + l.num + (comp ? " · ✓" : "") + (!unlocked ? " · 🔒" : "") + "</div>" +
+        '<div class="lv-art">' + V.glyph((C.levelArt || {})[l.id] || "book") + '</div><div class="level-num">Уровень ' + l.num + (comp ? " · ✓" : "") + (!unlocked ? " · 🔒" : "") + "</div>" +
         "<h3>" + esc(l.title) + '</h3><div class="desc">' + esc(l.tagline) + "</div>" +
         '<div class="pbar mt8"><i style="width:' + pr.pct + '%"></i></div>' +
         '<div class="xs muted mt8">' + pr.done + " / " + pr.total + " модулей" + (comp ? " · экзамен сдан" : "") + "</div></div>";
@@ -347,14 +503,16 @@
     const rg = readyLevel && miniReady(readyLevel.id);
     const miniCard = rg ? '<div class="card spread mb16"><div><div class="xs muted">Обязателен, чтобы идти дальше</div><b>🎯 Мини-экзамен: ' + esc(rg.title) + '</b><div class="xs muted">' + readyLevel.icon + " " + esc(readyLevel.title) + ' · проходной балл ' + MINI_NEED + " из " + MINI_SIZE + '</div></div><button class="btn" data-action="start-mini" data-id="' + rg.id + '">Начать →</button></div>' : "";
     const cont = !nm && rg ? "" : nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + (groupOfModule(nm) && !nm.jur ? " · " + esc(groupOfModule(nm).title) : "") + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
+    const due = dueModules();
+    const dueCard = due.length ? '<div class="card spread mt16"><div><div class="xs muted">Повторение по графику</div><b>🔁 Пора освежить: ' + due.length + " " + plural(due.length, "модуль", "модуля", "модулей") + '</b><div class="xs muted">Начните с «' + esc(due[0].title) + '»</div></div><button class="btn secondary" data-action="start-cards" data-id="' + due[0].id + '">Повторить →</button></div>' : "";
     const caseCard = nc ? '<div class="card spread mt16"><div><div class="xs muted">Рекомендуемый кейс</div><b>🕵️ ' + esc(nc.title) + '</b><div class="xs muted">' + esc(nc.difficulty) + " · " + nc.steps.length + ' шагов</div></div><button class="btn secondary" data-action="open-case" data-id="' + nc.id + '">Расследовать →</button></div>' : "";
     return '<div class="hero"><div class="spread"><div><h1>С возвращением 👋</h1><p class="muted mb0">Фокус: <b style="color:var(--accent)">' + esc(focusLabel()) + '</b> · <a href="#/focus">изменить</a></p></div>' +
       '<div style="text-align:right"><div style="font-size:34px;font-weight:800;color:var(--accent)">' + op.pct + '%</div><div class="xs muted">общий прогресс<br>' + op.done + " / " + op.total + " модулей</div></div></div>" +
       '<div class="pbar gold mt16"><i style="width:' + op.pct + '%"></i></div></div>' +
       '<div class="grid g4"><div class="stat"><div class="v">' + op.done + '</div><div class="k">модулей пройдено</div></div><div class="stat"><div class="v">' + avg + '%</div><div class="k">средний балл тестов</div></div><div class="stat"><div class="v">' + casesSolved + " / " + C.cases.length + '</div><div class="k">кейсов решено</div></div><div class="stat"><div class="v">' + examsPassed + " / " + C.levels.length + '</div><div class="k">экзаменов сдано</div></div></div>' +
-      '<h2>Продолжить</h2>' + miniCard + cont + caseCard +
+      '<h2>Продолжить</h2>' + miniCard + cont + dueCard + caseCard +
       '<h2>Уровни</h2><div class="grid g4">' + levels + "</div>" +
-      '<div class="callout mt24"><div class="callout-title">Как устроено обучение</div>Урок → тест (порог ' + PASS + '%) → мини-экзамен группы (' + MINI_NEED + " из " + MINI_SIZE + ' баллов) открывает следующую группу → экзамен уровня открывает следующий. Юрисдикционные модули подсвечиваются по вашему фокусу. Кейсы-расследования доступны с уровня «Специалист». На уровне «Эксперт» — блок поддержания знаний.</div>';
+      '<div class="callout mt24"><div class="callout-title">Как устроено обучение</div>Урок → тест (порог ' + PASS + '%) → мини-экзамен группы (' + MINI_NEED + " из " + MINI_SIZE + ' баллов) открывает следующую группу → экзамен уровня открывает следующий. У каждого модуля есть история в рисунках, карта, озвучка, упражнение, карточки и место для заметок: выбирайте, что помогает запомнить. Юрисдикционные модули подсвечиваются по вашему фокусу. Кейсы-расследования доступны с уровня «Специалист». На уровне «Эксперт» — блок поддержания знаний.</div>';
   }
 
   function viewProgram() {
@@ -371,7 +529,8 @@
           const done = g.mods.filter((m) => passed(m.id)).length; const all = done === g.mods.length && miniPassed(g.id);
           const block = blockingGroup(g, l.id);
           const mins = g.mods.reduce((s, m) => s + (m.minutes || 0), 0);
-          html += '<details class="mgroup' + (all ? " done" : "") + '"' + (g === cur ? " open" : "") + '><summary><span class="g-num">' + (i + 1) + '</span><span class="g-main"><span class="g-title">' + g.icon + " " + esc(g.title) + '</span><span class="g-sub">' + g.mods.length + " " + plural(g.mods.length, "модуль", "модуля", "модулей") + " · ~" + String(Math.round(mins / 6) / 10).replace(".", ",") + ' ч · мини-экзамен</span></span><span class="g-meta">' + (all ? '<span class="badge pass">✓ пройдено</span>' : (block ? "🔒 " : "") + done + " / " + g.mods.length) + '</span></summary><div class="pbar"><i style="width:' + Math.round((done / g.mods.length) * 100) + '%;background:' + l.color + '"></i></div><div class="module-list mt8">';
+          html += '<details class="mgroup' + (all ? " done" : "") + '"' + (g === cur ? " open" : "") + '><summary><span class="g-num">' + (i + 1) + '</span><span class="g-main"><span class="g-title">' + V.glyph((C.groupArt || {})[g.id] || "book") + esc(g.title) + '</span><span class="g-sub">' + g.mods.length + " " + plural(g.mods.length, "модуль", "модуля", "модулей") + " · ~" + String(Math.round(mins / 6) / 10).replace(".", ",") + ' ч · мини-экзамен</span></span><span class="g-meta">' + (all ? '<span class="badge pass">✓ пройдено</span>' : (block ? "🔒 " : "") + done + " / " + g.mods.length) + '</span></summary><div class="pbar"><i style="width:' + Math.round((done / g.mods.length) * 100) + '%;background:' + l.color + '"></i></div><div class="module-list mt8">';
+          html += groupMap(g) + '<a class="small" href="#/group/' + g.id + '">🖼 Вся группа в картинках →</a>';
           if (block) html += '<div class="small muted">🔒 Группа откроется, когда вы сдадите мини-экзамен «' + esc(block.title) + '» (' + MINI_NEED + " баллов из " + MINI_SIZE + ").</div>";
           g.mods.forEach((m) => { html += moduleRow(m, false); });
           html += miniRow(g) + "</div></details>";
@@ -407,7 +566,7 @@
   }
   function moduleRow(m, isFocus, optional) {
     const j = m.jur ? jurById(m.jur) : null;
-    const ico = j ? j.flag : levelById(m.level).icon;
+    const ico = j ? j.flag : leadGlyph(m);
     const sub = m.lessons.length + " урока · ~" + m.minutes + " мин · " + m.quiz.length + " вопросов";
     return '<div class="module-row" data-action="open-module" data-id="' + m.id + '"><span class="m-ico">' + ico + '</span><span class="m-main"><span class="m-title">' + esc(m.title) + '</span><span class="m-sub">' + sub + (optional ? " · обзор" : "") + '</span></span><span class="m-side">' + (isFocus ? '<span class="badge focus">Ваш фокус</span>' : "") + (moduleOpen(m) ? statusBadge(m.id) : '<span class="badge">🔒 Закрыт</span>') + "</span></div>";
   }
@@ -427,7 +586,7 @@
       '<div class="row" style="margin:8px 0 14px"><span class="badge" style="border-color:' + l.color + ';color:' + l.color + '">' + l.icon + " " + esc(l.title) + "</span>" +
       (j ? '<span class="badge focus">' + j.flag + " " + esc(j.name) + "</span>" : '<span class="badge">Международное ядро</span>') +
       '<span class="badge">~' + m.minutes + ' мин</span></div><p class="page-sub">' + esc(m.summary) + "</p>" +
-      "<h2>Уроки</h2>" + lessons + quizCard + jurFacts +
+      "<h2>История в рисунках</h2>" + V.comic(id) + practiceRow(id) + "<h2>Уроки</h2>" + lessons + quizCard + noteBlock(id) + jurFacts +
       (sourcesOf(m).length ? '<div class="card mt16 src-list"><b>📎 Первоисточники</b>' + sourceList(m) + '<div class="xs dim">Часть документов — на английском. Адреса сверены в 12.2026.</div></div>' : "") + nav;
   }
 
@@ -442,7 +601,10 @@
     const readMark = isRead(id, idx) ? ' · <span class="read-mark">✓ прочитан</span>' : "";
     return '<div class="lesson-wrap"><div class="crumb"><a href="#/program">Программа</a> / <a href="#/module/' + id + '">' + esc(m.title) + "</a> / Урок " + (idx + 1) + '</div>' +
       '<h1>' + esc(ls.title) + '</h1><div class="xs muted mb0" style="margin-bottom:14px">' + esc(m.title) + " · урок " + (idx + 1) + " / " + m.lessons.length + readMark + '</div>' +
-      '<div class="lesson-card"><div class="lesson-body">' + ls.html + "</div></div>" +
+      V.lessonMap(ls.title, headsOf(ls.html), id) +
+      '<div class="row audio"><button class="btn secondary sm" id="audio-toggle" data-action="audio-toggle">🎧 Слушать урок</button><button class="btn ghost sm" id="audio-rate" data-action="audio-rate" aria-label="Скорость чтения">×' + String(RATES[A.rate]).replace(".", ",") + "</button></div>" +
+      '<div class="lesson-card"><div class="lesson-body">' + illustrate(ls.html, id) + "</div></div>" + recallBlock(ls.html, id) +
+      (idx + 1 === m.lessons.length ? '<div class="card mt16"><b>🖼 Весь модуль в четырёх рисунках</b>' + V.comic(id) + practiceRow(id) + "</div>" + noteBlock(id) : "") +
       (sourcesOf(m).length ? '<details class="faq mt16 src-list"><summary>📎 Первоисточники по теме модуля</summary>' + sourceList(m) + "</details>" : "") +
       '<div class="lesson-nav">' + prevBtn + nextBtn + "</div></div>";
   }
@@ -626,13 +788,17 @@
     const parts = h.replace(/^#\//, "").split("/");
     const route = parts[0]; const arg = parts[1]; const arg2 = parts[2];
     let html = "", nav = route;
-    const target = ["module", "lesson", "quiz"].includes(route) ? moduleById(arg) : null;
+    audioStop(); A.i = 0;
+    const target = ["module", "lesson", "quiz", "cards", "play"].includes(route) ? moduleById(arg) : null;
     if (target && !moduleOpen(target)) { html = viewLocked(target); nav = "program"; }
     else switch (route) {
       case "program": html = viewProgram(); break;
       case "module": html = viewModule(arg); nav = "program"; break;
       case "lesson": html = viewLesson(arg, parseInt(arg2, 10) || 0); nav = "program"; break;
       case "quiz": if (!Q || Q.mode !== "quiz" || Q.id !== arg) Q = initQuiz(arg); html = Q ? renderQuiz() : '<div class="empty">Модуль не найден.</div>'; nav = "program"; break;
+      case "group": html = viewGroup(arg); nav = "program"; break;
+      case "cards": if (!D || D.id !== arg) D = initCards(arg); html = D ? renderCards() : '<div class="empty">Карточки не найдены.</div>'; nav = "program"; break;
+      case "play": if (!P || P.id !== arg) P = initPlay(arg); html = P ? renderPlay() : '<div class="empty">Упражнение не найдено.</div>'; nav = "program"; break;
       case "mini": {
         const g = groupById(arg);
         if (!g) html = '<div class="empty">Группа не найдена.</div>';
@@ -662,7 +828,7 @@
       if (route === "search") { const el = $("#search-input"); el.focus(); el.select(); }
     }
     if (pendingHeading) {
-      const el = [...document.querySelectorAll(".lesson-body h2")].find((h) => h.textContent.replace(/\s+/g, " ").trim() === pendingHeading);
+      const el = [...document.querySelectorAll(".lesson-body h2")].find((h) => (h.dataset.h || h.textContent).replace(/\s+/g, " ").trim() === pendingHeading);
       pendingHeading = null; if (el) el.scrollIntoView();
     }
   }
@@ -692,6 +858,12 @@
   function setNav(active) { document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === active)); }
   function updateFocusChip() { const el = $("#focus-chip"); if (el) el.innerHTML = "Фокус: <b>" + esc(focusLabel()) + "</b>"; }
 
+  document.addEventListener("input", (e) => {
+    const id = e.target.dataset && e.target.dataset.note; if (!id) return;
+    if (e.target.value.trim()) S.notes[id] = e.target.value.slice(0, NOTE_MAX); else delete S.notes[id];
+    save();
+  });
+
   /* ---------- actions ---------- */
   function toggleJur(id) {
     if (S.focus.all) { S.focus.all = false; S.focus.ids = [id]; }
@@ -704,7 +876,7 @@
   /* ---------- уход с непрочитанного урока ---------- */
   // Если урок не отмечен прочитанным и пользователь уходит со страницы (к модулю, в программу,
   // в другой раздел), показываем окно: «Урок прочитан» / «Вернусь позже» / «Остаться».
-  const LEAVE_ACTIONS = ["open-module", "open-level", "open-case", "start-quiz", "start-mini", "start-exam"];
+  const LEAVE_ACTIONS = ["open-module", "open-level", "open-case", "start-quiz", "start-mini", "start-exam", "start-cards", "start-play"];
   let leaveBypass = false, leaveResume = null, leaveLesson = null;
   function currentLesson() {
     const p = (location.hash || "").replace(/^#\//, "").split("/");
@@ -775,6 +947,14 @@
       case "quiz-answer": if (Q && Q.answers[Q.idx] == null) { Q.answers[Q.idx] = idx; render(); } break;
       case "quiz-next": if (Q) { if (Q.idx + 1 >= Q.questions.length) { Q.done = true; commitQuiz(); } else Q.idx++; render(); } break;
       case "quiz-retry": Q = initQuiz(Q.id); render(); break;
+      case "start-cards": D = initCards(id); go("#/cards/" + id); break;
+      case "card-flip": if (D) { D.flip = true; render(); const b = $('[data-action="card-yes"]'); if (b) b.focus({ preventScroll: true }); } break;
+      case "card-yes": case "card-no": if (D && D.flip) { answerCard(a === "card-yes"); render(); const b = $('[data-action="card-flip"]'); if (b) b.focus({ preventScroll: true }); } break;
+      case "start-play": P = initPlay(id); go("#/play/" + id); break;
+      case "play-pick": if (P) { playPick(idx); render(); } break;
+      case "audio-toggle": if (A.on) audioStop(); else audioPlay(); break;
+      case "audio-rate": { A.rate = (A.rate + 1) % RATES.length; if (A.on) audioPlay(); else audioLabel(); break; }
+      case "goto-section": { const h = document.querySelectorAll(".lesson-body h2")[idx]; if (h) h.scrollIntoView({ behavior: "smooth" }); break; }
       case "start-mini": Q = initMini(id); go("#/mini/" + id); break;
       case "mini-retry": Q = initMini(Q.id); render(); break;
       case "start-exam": Q = initExam(id); go("#/exam/" + id); break;
@@ -794,7 +974,7 @@
     if (e.target && e.target.id === "import-file") {
       const file = e.target.files[0]; if (!file) return;
       const rd = new FileReader();
-      rd.onload = function () { try { const p = cleanState(JSON.parse(rd.result)); if (p) { S = p; Q = null; K = null; save(); render(); toast("Прогресс импортирован"); } else toast("Неверный формат файла"); } catch (err) { toast("Ошибка чтения файла"); } };
+      rd.onload = function () { try { const p = cleanState(JSON.parse(rd.result)); if (p) { S = p; Q = null; K = null; D = null; P = null; save(); render(); toast("Прогресс импортирован"); } else toast("Неверный формат файла"); } catch (err) { toast("Ошибка чтения файла"); } };
       rd.readAsText(file); e.target.value = "";
     }
   });

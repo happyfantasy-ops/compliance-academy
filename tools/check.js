@@ -29,6 +29,18 @@ groupIds.forEach((id) => { if (((C.groupExams || {})[id] || []).length < 5) erro
 Object.keys(C.groupExams || {}).forEach((id) => { if (!groupIds.includes(id)) errors.push('мини-экзамен без группы: ' + id); });
 C.modules.forEach((m) => { if (!m.jur && !grouped.has(m.id)) errors.push('модуль без группы: ' + m.id); });
 
+// Комикс и опорная фраза есть у каждого модуля, рисунок — у каждой группы и уровня
+vm.runInContext(fs.readFileSync(path.join(root, 'js/visuals.js'), 'utf8'), ctx, { filename: 'js/visuals.js' });
+C.modules.forEach((m) => {
+  const c = ctx.VIS.comicOf(m.id);
+  if (!c || !c.hook || c.frames.length !== 4) { errors.push('нет комикса из четырёх кадров: ' + m.id); return; }
+  c.frames.forEach((f) => { if (!ctx.VIS.has(f.g)) errors.push(m.id + ': нет рисунка ' + f.g); if (!f.c || f.c.length > 50) errors.push(m.id + ': подпись пустая или длиннее 50 знаков: ' + f.c); });
+  if (new Set(c.frames.map((f) => f.c)).size < 4) errors.push(m.id + ': подписи кадров повторяются');
+});
+Object.keys(C.comics).forEach((id) => { if (!C.modules.some((m) => m.id === id)) errors.push('комикс без модуля: ' + id); });
+groupIds.forEach((id) => { if (!ctx.VIS.has(C.groupArt[id] || '')) errors.push('нет рисунка группы: ' + id); });
+levels.forEach((id) => { if (!ctx.VIS.has(C.levelArt[id] || '')) errors.push('нет рисунка уровня: ' + id); });
+
 // Первоисточники: ключи существуют, адреса https, у каждого модуля есть хотя бы один
 const jurSources = {}; C.jurisdictions.forEach((j) => { jurSources[j.id] = j.sources.length; });
 const used = new Set();
