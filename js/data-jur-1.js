@@ -213,7 +213,7 @@ CONTENT.modules.push(
 <ul>
 <li>Risk assessment, CDD/EDD, ongoing monitoring, записи 5 лет.</li>
 <li>Назначенный officer (nominated officer/MLRO), обучение, независимый аудит.</li>
-<li>Travel Rule: правила FCA с 01.09.2023, порог ≈1 000 EUR эквивалент (сверяйте актуальную редакцию).</li>
+<li>Travel Rule: правила FCA с 01.09.2023, порог <b>£800</b> с 30.06.2026 (SI 2026/621; раньше — 1 000 евро).</li>
 <li>Санкции: OFSI Consolidated List, заморозка, отчётность; крипто-бизнес обязан сообщать о подозрениях по designated persons.</li>
 </ul>
 <div class="callout"><div class="callout-title">Практика</div>FCA registration ≠ «лицензия на всё». Conduct-обязанности (promotions, client assets) — отдельно. При работе с UK-клиентами: проверьте регистрацию контрагента в FCA register, оцените его AML-контроли (counterparty DD).</div>`
@@ -283,7 +283,7 @@ CONTENT.modules.push(
     { q: "Регистрация FCA для cryptoasset business — это:", options: ["AML-регистрация по MLR 2017, не лицензия", "Полноценная conduct-лицензия по FSMA 2000", "Лицензия на эмиссию токенов и стейблкоинов", "Освобождение от AML-требований для VASP"], correct: 0, explain: "Регистрация — AML-контур. Conduct (promotions, client assets) — отдельно. Полноценная авторизация FCA заменит регистрацию с 25.10.2027." },
     { q: "DAML режим:", options: ["7 рабочих дней notice + 31 день moratorium", "Иммунитет после подачи SAR", "31 день notice + 7 рабочих дней moratorium", "Согласие только через суд"], correct: 0, explain: "Для совершения операции с подозрительными средствами нужно согласие NCA (или истечение notice period без отказа). SAR сам по себе иммунитета не даёт." },
     { q: "Failure to disclose (POCA s.330) в regulated sector:", options: ["Преступление при знании или подозрении", "Не имеет последствий", "Только дисциплинарное нарушение", "Допустимо при сумме ниже 1 000 GBP"], correct: 0, explain: "Неподача SAR при знании/подозрении — уголовное преступление для сотрудников regulated sector." },
-    { q: "Порог Travel Rule в UK:", options: ["≈1 000 EUR в эквиваленте", "1 000 GBP фиксированно", "10 000 GBP", "Без порога"], correct: 0, explain: "FCA имплементировала Travel Rule с 01.09.2023; порог — эквивалент 1 000 EUR. Актуальную величину сверяйте в правилах FCA." },
+    { q: "Порог Travel Rule в UK:", options: ["£800", "£3 000", "£10 000", "Без порога"], correct: 0, explain: "Travel Rule действует с 01.09.2023. С 30.06.2026 порог расширенного набора данных — £800 вместо 1 000 евро (SI 2026/621)." },
     { q: "Санкционный регулятор UK:", options: ["OFAC", "OFSI", "FINMA", "MAS"], correct: 1, explain: "OFSI (Office of Financial Sanctions Implementation) — автономный режим UK по SAMLA 2018 + ООН." },
     { q: "Подача SAR в UK:", options: ["Без порога; для операции нужен DAML", "Только при сумме свыше 1 000 GBP", "SAR сам по себе даёт право на операцию", "Раз в год, сводным отчётом"], correct: 0, explain: "SAR — без порога при подозрении. DAML — отдельное согласие для операции; сроки критичны для планирования." }
   ]
