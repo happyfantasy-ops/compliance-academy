@@ -89,6 +89,8 @@
     amlr: ["ЕС — AMLR, регламент 2024/1624", "https://eur-lex.europa.eu/eli/reg/2024/1624/oj"],
     amld6: ["ЕС — AMLD6, директива 2024/1640", "https://eur-lex.europa.eu/eli/dir/2024/1640/oj"],
     dac8: ["ЕС — DAC8, директива 2023/2226", "https://eur-lex.europa.eu/eli/dir/2023/2226/oj"],
+    amlaout: ["AMLA — проект руководства об аутсорсинге и поставщиках (11.2026)", "https://www.amla.europa.eu/press-release-amla-consults-draft-guidelines-reliance-outsourcing-and-third-party-arrangements_en"],
+    monzo: ["FCA — штраф Monzo (2025)", "https://www.fca.org.uk/news/press-releases/fca-fines-monzo-21m-failings-financial-crime-controls"],
     dora: ["ЕС — DORA, регламент 2022/2554", "https://eur-lex.europa.eu/eli/reg/2022/2554/oj"],
     gdpr: ["ЕС — GDPR, регламент 2016/679", "https://eur-lex.europa.eu/eli/reg/2016/679/oj"],
     ebatr: ["EBA — руководство по Travel Rule", "https://www.eba.europa.eu/publications-and-media/press-releases/eba-issues-travel-rule-guidance-tackle-money-laundering-and-terrorist-financing-transfers-funds-and"],
@@ -99,6 +101,9 @@
     poca: ["Великобритания — Proceeds of Crime Act 2002", "https://www.legislation.gov.uk/ukpga/2002/29/contents"],
     ncasar: ["NCA — сообщения о подозрительной деятельности", "https://www.nationalcrimeagency.gov.uk/what-we-do/crime-threats/money-laundering-and-illicit-finance/suspicious-activity-reports"],
     ivms: ["IVMS101 — стандарт данных для Travel Rule", "https://www.intervasp.org/"],
+    nydfscb: ["NYDFS — соглашение с Coinbase (2023)", "https://www.dfs.ny.gov/reports_and_publications/press_releases/pr202301041"],
+    bittrex: ["OFAC — соглашение с Bittrex (PDF, 2022)", "https://ofac.treasury.gov/media/928746/download?inline"],
+    whoburn: ["ВОЗ — выгорание в МКБ-11", "https://www.who.int/news/item/28-05-2019-burn-out-an-occupational-phenomenon-international-classification-of-diseases"],
     // Технологии
     bitcoin: ["Bitcoin: A Peer-to-Peer Electronic Cash System (PDF, 2008)", "https://bitcoin.org/bitcoin.pdf"],
     btctx: ["Bitcoin — документация: транзакции", "https://developer.bitcoin.org/devguide/transactions.html"],
@@ -174,6 +179,7 @@
     "e-governance": "fatf40 eccp basel haider", "e-metrics": "ffiec basel wolfsberg", "e-training-audit": "ffiec fatf40 eccp", "e-kye": "fbidprk ofacit fatf40",
     "e-dataprotection": "gdpr edpb dora", "e-regstrategy": "fatfva25 mica td", "e-products": "fatf40 fatfva mica", "e-firm-investigation": "eccp binance okx kucoin bitmex",
     "e-knowledge": "fatf40 egmont wolfsberg", "e-prac-ewra": "fatfva ebarf basel", "e-prac-monitoring": "ffiec wolfsberg", "e-prac-docs": "eccp ofacframe haider",
+    "e-team": "amlr nydfscb monzo whoburn", "e-vendors": "amlr amlaout mica dora fatf40 bittrex nydfscb",
     // Юрисдикции: дополнение к их собственным спискам
     "j-eu": "ebatr dora", "j-eu-mica": "dora", "j-eu-aml": "ebatr ebarf eumap", "j-uk": "poca ncasar", "j-us": "fincencvc ofacvc",
     "j-eu-national": "mica dora ebatr", "j-us-laws": "fincencvc cframl cfrsar cfrtr", "j-us-enforcement": "binance okx kucoin bitmex td",

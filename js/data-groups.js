@@ -42,7 +42,9 @@ CONTENT.groups = {
   ],
   expert: [
     { id: "e-g-program", icon: "🏗️", title: "Управление программой",
-      modules: ["e-governance", "e-metrics", "e-training-audit", "e-kye", "e-dataprotection"] },
+      modules: ["e-governance", "e-metrics", "e-dataprotection"] },
+    { id: "e-g-people", icon: "👥", title: "Люди и поставщики",
+      modules: ["e-team", "e-training-audit", "e-kye", "e-vendors"] },
     { id: "e-g-strategy", icon: "♟️", title: "Стратегия и риски бизнеса",
       modules: ["e-regstrategy", "e-products", "e-firm-investigation", "e-knowledge"] },
     { id: "e-g-practice", icon: "🧮", title: "Практикумы руководителя",

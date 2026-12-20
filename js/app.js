@@ -35,7 +35,7 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   /* перемешивание вариантов ответа с сохранением правильного индекса */
-  function shuffleOpts(x) { const order = shuffle(x.options.map((_, i) => i)); return Object.assign({}, x, { options: order.map((i) => x.options[i]), correct: order.indexOf(x.correct) }); }
+  function shuffleOpts(x) { const order = shuffle(x.options.map((_, i) => i)); return Object.assign({}, x, { options: order.map((i) => x.options[i]), correct: order.indexOf(x.correct), order }); }
   let toastTimer;
   function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600); }
   function go(h) { if (location.hash === h) render(); else location.hash = h; }
@@ -188,12 +188,40 @@
 
   /* ---------- case engine ---------- */
   let K = null;
-  function initCase(id) { const c = caseById(id); if (!c) return null; return { id, steps: c.steps.map(shuffleOpts), stepIdx: -1, answers: [], earned: 0, done: false, evTab: 0 }; }
-  function caseTotal(c) { return c.steps.reduce((s, x) => s + (x.points || 10), 0); }
+  /* Обычный кейс идёт по шагам подряд. В кейсе с ветвлением (branch) следующий шаг зависит от ответа: next, score и replies
+     заданы для исходного порядка вариантов, поэтому берём их через order. path — пройденные шаги. */
+  function initCase(id) { const c = caseById(id); if (!c) return null; return { id, steps: c.steps.map(shuffleOpts), stepIdx: -1, path: [], answers: [], earned: 0, done: false, evTab: 0 }; }
+  function caseTotal(c) {
+    if (!c.branch) return c.steps.reduce((s, x) => s + (x.points || 10), 0);
+    let sum = 0, st = c.steps[0]; // максимум даёт путь из лучших решений
+    while (st) { sum += st.points; const n = st.next[st.correct]; st = c.steps.find((x) => x.id === n); }
+    return sum;
+  }
+  function stepScore(st, a) { return st.score ? st.score[st.order[a]] : a === st.correct ? st.points || 10 : 0; }
+  function nextStep(c) {
+    if (!c.branch) return K.stepIdx + 1 < c.steps.length ? K.stepIdx + 1 : -1;
+    const st = K.steps[K.stepIdx]; return c.steps.findIndex((x) => x.id === st.next[st.order[K.answers[K.stepIdx]]]);
+  }
+  function enterStep(i) {
+    K.stepIdx = i; K.path.push(i);
+    const c = caseById(K.id), fresh = (c.steps[i].evidence || []).length;
+    if (fresh) K.evTab = caseEvidence(c).length - fresh; // сразу показать новую улику
+  }
+  function caseEvidence(c) { return K.path.reduce((list, i) => list.concat(c.steps[i].evidence || []), c.evidence); }
+  function verdict(st, a) { const n = stepScore(st, a); return !st.score ? (n ? "Верно (+" + n + "). " : "Неверно. ") : a === st.correct ? "Лучшее решение (+" + n + "). " : n ? "Допустимо, но есть цена (+" + n + "). " : "Решение с последствиями (0). "; }
+  function casePath() {
+    return "<h2>Ваш путь</h2>" + K.path.map((i, n) => {
+      const st = K.steps[i], a = K.answers[i], got = stepScore(st, a);
+      return '<div class="review-item"><div class="q">' + (n + 1) + ". " + esc(st.q) + '</div><div class="a ' + (a === st.correct ? "ok" : got ? "part" : "bad") + '">' + esc(st.options[a]) + " · +" + got + "</div>" +
+        '<div class="ex"><b>Что произошло.</b> ' + esc(st.replies[st.order[a]]) + "</div>" +
+        (a === st.correct ? "" : '<div class="a ok">Сильнее: ' + esc(st.options[st.correct]) + "</div>") + "</div>";
+    }).join("");
+  }
   function renderCase() {
     const c = caseById(K.id); if (!c) return '<div class="empty">Кейс не найден.</div>';
-    const evTabs = c.evidence.map((e, i) => '<button class="ev-tab ' + (i === K.evTab ? "active" : "") + '" data-action="ev-tab" data-idx="' + i + '">' + esc(e.label) + "</button>").join("");
-    const evBody = c.evidence[K.evTab] ? c.evidence[K.evTab].html : "";
+    const ev = caseEvidence(c);
+    const evTabs = ev.map((e, i) => '<button class="ev-tab ' + (i === K.evTab ? "active" : "") + '" data-action="ev-tab" data-idx="' + i + '">' + esc(e.label) + "</button>").join("");
+    const evBody = ev[K.evTab] ? ev[K.evTab].html : "";
     const evidence = '<div class="evidence-panel"><div class="ev-tabs">' + evTabs + '</div><div class="ev-body">' + evBody + "</div></div>";
     let main;
     if (K.stepIdx === -1) {
@@ -202,30 +230,31 @@
         '<span class="badge">' + levelById(c.level).icon + " " + esc(levelById(c.level).title) + "</span>" +
         (c.jur || []).map((j) => { const jj = jurById(j); return jj ? '<span class="badge focus">' + jj.flag + " " + esc(jj.short) + "</span>" : ""; }).join("") + "</div>" +
         '<div class="lesson-body">' + c.scenario + "</div>" +
-        '<div class="callout"><div class="callout-title">Как работать</div>Изучите улики справа (вкладки), затем начните расследование. Каждый шаг — решение с экспертной обратной связью. Данные вымышлены, это учебная симуляция.</div>' +
+        '<div class="callout"><div class="callout-title">Как работать</div>' + (c.branch ? "Это кейс с ветвлением: ваше решение меняет следующий шаг, а по ходу появляются новые улики. Ошибку часто можно исправить, но полный балл даёт только сильный путь. Пройдите кейс ещё раз и попробуйте другие решения." : "Изучите улики во вкладках, затем начните расследование. Каждый шаг — решение с экспертной обратной связью.") + ' Данные вымышлены, это учебная симуляция.</div>' +
         '<button class="btn lg" data-action="case-start">Начать расследование →</button></div>';
     } else if (K.done) {
       const total = caseTotal(c); const pct = Math.round((K.earned / total) * 100); const pass = pct >= PASS;
       main = '<div class="card" style="text-align:center"><div class="result-ring ' + (pass ? "" : "fail") + '"><span class="pct">' + pct + '%</span><span class="lbl">' + K.earned + " / " + total + '</span></div>' +
-        "<h2>" + (pass ? "Расследование завершено ✓" : "Есть над чем работать") + "</h2>" +
+        "<h2>" + (c.branch ? esc(c.outcomes.find((o) => pct >= o.min).title) : pass ? "Расследование завершено ✓" : "Есть над чем работать") + "</h2>" +
+        (c.branch ? c.outcomes.find((o) => pct >= o.min).html : "") +
         '<p class="muted">' + (pass ? "Кейс решён. " : "Порог — " + PASS + "%. Разберите ошибки. ") + "</p>" +
         '<div class="row" style="justify-content:center"><button class="btn" data-action="case-retry">Пройти ещё раз</button><a class="btn secondary" href="#/cases">К списку кейсов</a></div></div>' +
-        '<div class="card mt16"><div class="lesson-body">' + c.debrief + "</div></div>";
+        '<div class="card mt16"><div class="lesson-body">' + c.debrief + "</div></div>" + (c.branch ? casePath() : "");
     } else {
       const st = K.steps[K.stepIdx]; const answered = K.answers[K.stepIdx] != null;
       let opts = "";
       st.options.forEach((o, i) => {
         let cls = "quiz-opt", dis = "";
-        if (answered) { dis = "disabled"; if (i === st.correct) cls += " correct"; else if (i === K.answers[K.stepIdx]) cls += " wrong"; else cls += " neutral"; }
+        if (answered) { dis = "disabled"; if (i === st.correct) cls += " correct"; else if (i === K.answers[K.stepIdx]) cls += stepScore(st, i) ? " part" : " wrong"; else cls += " neutral"; }
         opts += '<button class="' + cls + '" ' + dis + ' data-action="case-answer" data-idx="' + i + '">' + esc(o) + "</button>";
       });
       let fb = "";
-      if (answered) { const ok = K.answers[K.stepIdx] === st.correct; fb = '<div class="quiz-explain ' + (ok ? "" : "bad") + '"><b>' + (ok ? "Верно (+" + (st.points || 10) + "). " : "Неверно. ") + "</b>" + esc(st.explain) + "</div>"; }
-      const nextLabel = K.stepIdx + 1 >= c.steps.length ? "Завершить и разобрать" : "Следующий шаг →";
+      if (answered) { const ok = K.answers[K.stepIdx] === st.correct; const a = K.answers[K.stepIdx]; fb = '<div class="quiz-explain ' + (ok ? "" : stepScore(st, a) ? "part" : "bad") + '"><b>' + verdict(st, a) + "</b>" + (st.replies ? "<p><b>Что произошло.</b> " + esc(st.replies[st.order[a]]) + "</p>" : "") + esc(st.explain) + "</div>"; }
+      const nextLabel = answered && nextStep(c) < 0 ? "Завершить и разобрать" : "Следующий шаг →";
       const nextBtn = answered ? '<button class="btn" data-action="case-next">' + nextLabel + "</button>" : '<span class="muted small">Примите решение</span>';
       main = '<div class="card step-card"><div class="crumb"><a href="#/cases">Кейсы</a> / ' + esc(c.title) + "</div>" +
-        '<div class="spread"><span class="step-num">Шаг ' + (K.stepIdx + 1) + " / " + c.steps.length + '</span><span class="case-score">Баллы: ' + K.earned + " / " + caseTotal(c) + "</span></div>" +
-        '<div class="quiz-q">' + esc(st.q) + "</div><div class=\"quiz-opts\">" + opts + "</div>" + fb +
+        '<div class="spread"><span class="step-num">' + (c.branch ? "Решение " + K.path.length : "Шаг " + (K.stepIdx + 1) + " / " + c.steps.length) + '</span><span class="case-score">Баллы: ' + K.earned + " / " + caseTotal(c) + "</span></div>" +
+        '<div class="quiz-q">' + esc(st.q) + "</div>" + ((st.evidence || []).length ? '<p class="small muted">📎 Новая улика: «' + esc(st.evidence.map((e) => e.label).join("», «")) + "»</p>" : "") + "<div class=\"quiz-opts\">" + opts + "</div>" + fb +
         '<div class="lesson-nav"><span></span>' + nextBtn + "</div></div>" +
         '<div class="card mt16"><div class="small muted"><b>Сценарий:</b></div><div class="lesson-body small">' + c.scenario + "</div></div>";
     }
@@ -466,7 +495,7 @@
       const flags = (c.jur || []).map((j) => { const jj = jurById(j); return jj ? jj.flag : ""; }).join(" ");
       html += '<div class="card case-card ' + (unlocked ? "" : "locked") + '" ' + (unlocked ? 'data-action="open-case" data-id="' + c.id + '"' : "") + ' style="' + (unlocked ? "" : "opacity:.55;cursor:default") + '">' +
         '<div class="spread"><b>🕵️ ' + esc(c.title) + '</b><span class="badge">' + esc(c.difficulty) + "</span></div>" +
-        '<div class="xs muted mt8">' + levelById(c.level).icon + " " + esc(levelById(c.level).title) + (flags ? " · " + flags : "") + " · " + c.steps.length + " шагов</div>" +
+        '<div class="xs muted mt8">' + levelById(c.level).icon + " " + esc(levelById(c.level).title) + (flags ? " · " + flags : "") + " · " + (c.branch ? "путь зависит от решений" : c.steps.length + " шагов") + "</div>" +
         '<div class="mt8">' + c.tags.map((t) => '<span class="tag">' + esc(t) + "</span>").join("") + "</div>" +
         '<div class="mt8">' + (!unlocked ? '<span class="badge lock">🔒 Откроется на уровне «' + esc(levelById(c.level).title) + '»</span>' : r && r.best >= PASS ? '<span class="badge pass">✓ Решён · ' + r.best + '%</span>' : r ? '<span class="badge fail">Лучший: ' + r.best + '%</span>' : '<span class="badge new">Не пройден</span>') + "</div></div>";
     });
@@ -679,9 +708,9 @@
       case "start-exam": Q = initExam(id); go("#/exam/" + id); break;
       case "exam-retry": Q = initExam(Q.id); render(); break;
       case "open-case": K = initCase(id); go("#/case/" + id); break;
-      case "case-start": if (K) { K.stepIdx = 0; render(); } break;
-      case "case-answer": if (K && K.answers[K.stepIdx] == null) { K.answers[K.stepIdx] = idx; const c = caseById(K.id); const st = K.steps[K.stepIdx]; if (idx === st.correct) K.earned += (st.points || 10); render(); } break;
-      case "case-next": if (K) { const c = caseById(K.id); if (K.stepIdx + 1 >= c.steps.length) { K.done = true; commitCase(); } else K.stepIdx++; render(); } break;
+      case "case-start": if (K) { enterStep(0); render(); } break;
+      case "case-answer": if (K && K.answers[K.stepIdx] == null) { K.answers[K.stepIdx] = idx; K.earned += stepScore(K.steps[K.stepIdx], idx); render(); } break;
+      case "case-next": if (K) { const c = caseById(K.id); const n = nextStep(c); if (n < 0) { K.done = true; commitCase(); } else enterStep(n); render(); } break;
       case "case-retry": K = initCase(K.id); render(); break;
       case "ev-tab": if (K) { K.evTab = idx; render(); } break;
       case "export": doExport(); break;

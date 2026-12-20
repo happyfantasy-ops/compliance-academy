@@ -48,6 +48,32 @@ function checkQuestion(key, q) {
   if (q.jur && !jurs.has(q.jur)) errors.push(key + ': неизвестная юрисдикция ' + q.jur);
 }
 
+// Кейсы с ветвлением: связи целы, тупиков и циклов нет, максимум даёт только путь из лучших решений
+C.cases.filter((c) => c.branch).forEach((c) => {
+  const byId = new Map(c.steps.map((s) => [s.id, s])), seen = new Set(), before = errors.length;
+  if (byId.size !== c.steps.length) errors.push(c.id + ': повторный id шага');
+  c.steps.forEach((s) => {
+    const key = c.id + '/' + s.id;
+    ['score', 'next', 'replies'].forEach((f) => { if (!Array.isArray(s[f]) || s[f].length !== s.options.length) errors.push(key + ': ' + f + ' должен быть задан для каждого варианта'); });
+    s.next.forEach((n) => { if (n !== null && !byId.has(n)) errors.push(key + ': нет шага ' + n); });
+    if (s.score.filter((n) => n === s.points).length !== 1 || s.score[s.correct] !== s.points) errors.push(key + ': лучшее решение должно быть одно');
+  });
+  if (!c.outcomes || !c.outcomes.length || c.outcomes[c.outcomes.length - 1].min !== 0 || c.outcomes.some((o, i) => i && o.min >= c.outcomes[i - 1].min)) errors.push(c.id + ': outcomes идут от большего min к 0');
+  if (errors.length > before) return;
+  // наибольшая сумма баллов от шага до конца; open — шаги текущего пути, чтобы поймать цикл
+  const best = (id, open) => {
+    if (id === null) return 0;
+    if (open.includes(id)) { errors.push(c.id + ': цикл через шаг ' + id); return 0; }
+    seen.add(id); const s = byId.get(id);
+    return Math.max(...s.next.map((n, i) => s.score[i] + best(n, open.concat(id))));
+  };
+  const max = best(c.steps[0].id, []);
+  if (errors.length > before) return;
+  let ideal = 0; for (let s = c.steps[0]; s; s = byId.get(s.next[s.correct])) ideal += s.points;
+  if (max > ideal) errors.push(c.id + ': обходной путь даёт ' + max + ' баллов, а лучший — ' + ideal);
+  c.steps.forEach((s) => { if (!seen.has(s.id)) errors.push(c.id + ': недостижимый шаг ' + s.id); });
+});
+
 // Доля баллов, если всегда выбирать самый короткий (или самый длинный) вариант
 function guess(questions, pick) {
   let sum = 0;
