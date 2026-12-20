@@ -24,6 +24,9 @@ Object.entries(C.groups).forEach(([level, groups]) => groups.forEach((g) => g.mo
   const m = C.modules.find((x) => x.id === id);
   if (!m || m.level !== level) errors.push('группа ' + g.id + ': нет модуля ' + id + ' на уровне ' + level);
 })));
+const groupIds = Object.values(C.groups).flat().map((g) => g.id);
+groupIds.forEach((id) => { if (((C.groupExams || {})[id] || []).length < 5) errors.push('мини-экзамен: меньше 5 вопросов: ' + id); });
+Object.keys(C.groupExams || {}).forEach((id) => { if (!groupIds.includes(id)) errors.push('мини-экзамен без группы: ' + id); });
 C.modules.forEach((m) => { if (!m.jur && !grouped.has(m.id)) errors.push('модуль без группы: ' + m.id); });
 
 // Первоисточники: ключи существуют, адреса https, у каждого модуля есть хотя бы один
@@ -88,6 +91,7 @@ const sets = [
   ...C.modules.map((m) => [m.id, m.quiz]),
   ...C.cases.map((c) => [c.id, c.steps]),
   ...Object.entries(C.exams).map(([level, qs]) => ['экзамен ' + level, qs]),
+  ...Object.entries(C.groupExams).map(([id, qs]) => ['мини-экзамен ' + id, qs]),
 ];
 sets.forEach(([name, qs]) => {
   const before = errors.length;

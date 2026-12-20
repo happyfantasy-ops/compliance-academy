@@ -7,7 +7,7 @@
 
   /* ---------- state ---------- */
   function defaultState() {
-    return { v: 1, onboarded: false, focus: { all: true, ids: [] }, unlockAll: false, read: {}, quiz: {}, exam: {}, cases: {} };
+    return { v: 1, onboarded: false, focus: { all: true, ids: [] }, unlockAll: false, read: {}, quiz: {}, mini: {}, exam: {}, cases: {} };
   }
   /* Прогресс из localStorage или файла импорта: берём только известные поля и проверенные типы. */
   function cleanState(p) {
@@ -20,7 +20,7 @@
     d.focus = f.all === false && ids.length ? { all: false, ids } : { all: true, ids: [] };
     const read = obj(p.read);
     C.modules.forEach((m) => { if (Array.isArray(read[m.id])) d.read[m.id] = m.lessons.map((_, i) => i).filter((i) => read[m.id].includes(i)); });
-    d.quiz = scores(p.quiz, C.modules); d.exam = scores(p.exam, C.levels); d.cases = scores(p.cases, C.cases);
+    d.quiz = scores(p.quiz, C.modules); d.mini = scores(p.mini, Object.values(C.groups || {}).flat()); d.exam = scores(p.exam, C.levels); d.cases = scores(p.cases, C.cases);
     return d;
   }
   let S = load();
@@ -60,6 +60,12 @@
   }
   function plural(n, one, few, many) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; }
   function groupOfModule(m) { return groupsOf(m.level).find((g) => g.mods.some((x) => x.id === m.id)); }
+  /* Мини-экзамен группы открывается, когда пройдены все её модули. Экзамен уровня ждёт все мини-экзамены;
+     кто уже сдавал экзамен уровня, может пересдать его без них. */
+  function groupById(id) { for (const l of C.levels) { const g = groupsOf(l.id).find((x) => x.id === id); if (g) return Object.assign({ level: l.id }, g); } return null; }
+  function miniPassed(id) { return !!(S.mini[id] && S.mini[id].best >= PASS); }
+  function miniAvailable(g) { return g.mods.every((m) => passed(m.id)); }
+  function miniReady(level) { return groupsOf(level).find((g) => miniAvailable(g) && !miniPassed(g.id)); }
   function relevantOf(level) { return coreOf(level).concat(focusOf(level)); }
   function passed(id) { return (S.quiz[id] && S.quiz[id].best >= PASS); }
   function coreAllPassed(level) { return coreOf(level).every((m) => passed(m.id)); }
@@ -68,7 +74,7 @@
     const l = levelById(level); if (!l) return false; if (l.num === 1 || S.unlockAll) return true;
     const prev = C.levels.find((x) => x.num === l.num - 1); return prev ? levelCompleted(prev.id) : true;
   }
-  function examAvailable(level) { return levelUnlocked(level) && coreAllPassed(level); }
+  function examAvailable(level) { return levelUnlocked(level) && coreAllPassed(level) && (!!S.exam[level] || groupsOf(level).every((g) => miniPassed(g.id))); }
   function levelProgress(level) {
     const rel = relevantOf(level); if (!rel.length) return { done: 0, total: 0, pct: 0 };
     const done = rel.filter((m) => passed(m.id)).length; return { done, total: rel.length, pct: Math.round((done / rel.length) * 100) };
@@ -114,6 +120,15 @@
     let pool = bank.concat(shuffle(extra)).slice(0, 12).map(shuffleOpts);
     return { mode: "exam", id: level, level, questions: pool, idx: 0, answers: [], done: false };
   }
+  function initMini(groupId) {
+    // 5 своих вопросов группы и по одному из тестов разных модулей; если модулей меньше пяти, берём по второму кругу.
+    const g = groupById(groupId); if (!g) return null;
+    const own = shuffle(((C.groupExams && C.groupExams[groupId]) || []).map((x) => Object.assign({ from: g.title }, x))).slice(0, 5);
+    const decks = shuffle(g.mods.map((m) => shuffle(m.quiz.map((x) => Object.assign({ from: m.title }, x)))));
+    const extra = [];
+    for (let i = 0; own.length + extra.length < 10 && decks.some((d) => d.length); i++) { const x = decks[i % decks.length].pop(); if (x) extra.push(x); }
+    return { mode: "mini", id: groupId, level: g.level, title: g.title, questions: shuffle(own.concat(extra)).map(shuffleOpts), idx: 0, answers: [], done: false };
+  }
   function renderQuiz() {
     if (!Q) return '<div class="empty">Тест не инициализирован.</div>';
     const total = Q.questions.length;
@@ -123,7 +138,7 @@
     let dots = "";
     for (let i = 0; i < total; i++) {
       let cls = "";
-      if (i < Q.idx) cls = Q.mode === "exam" ? "done" : Q.answers[i] === Q.questions[i].correct ? "ok" : "bad";
+      if (i < Q.idx) cls = Q.mode !== "quiz" ? "done" : Q.answers[i] === Q.questions[i].correct ? "ok" : "bad";
       else if (i === Q.idx) cls = "cur";
       dots += '<i class="' + cls + '"></i>';
     }
@@ -144,11 +159,11 @@
     }
     const nextLabel = Q.idx + 1 >= total ? "Завершить" : "Далее →";
     const nextBtn = answered ? '<button class="btn" data-action="quiz-next">' + nextLabel + "</button>" : '<span class="muted small">Выберите ответ</span>';
-    const title = Q.mode === "exam" ? "Экзамен · " + levelById(Q.level).title : "Тест · " + moduleById(Q.id).title;
+    const title = Q.mode === "exam" ? "Экзамен · " + levelById(Q.level).title : Q.mode === "mini" ? "Мини-экзамен · " + Q.title : "Тест · " + moduleById(Q.id).title;
     return '<div class="quiz-wrap"><div class="crumb"><a href="#/program">Программа</a> / ' + esc(title) + '</div>' +
       '<div class="card"><div class="spread"><h2 class="mt0">' + esc(title) + '</h2><span class="badge">' + (Q.idx + 1) + " / " + total + '</span></div>' +
       '<div class="quiz-progress">' + dots + "</div>" +
-      (Q.mode === "exam" ? '<p class="small muted">Экзамен: обратная связь после завершения. Порог — ' + PASS + "%.</p>" : "") +
+      (Q.mode !== "quiz" ? '<p class="small muted">' + (Q.mode === "mini" ? "Мини-экзамен" : "Экзамен") + ': обратная связь после завершения. Порог — ' + PASS + "%.</p>" : "") +
       '<div class="quiz-q">' + esc(q.q) + "</div>" +
       '<div class="quiz-opts">' + opts + "</div>" + explain +
       '<div class="lesson-nav"><span></span>' + nextBtn + "</div></div></div>";
@@ -166,13 +181,24 @@
         (good ? "" : '<div class="a ok">Верно: ' + esc(q.options[q.correct]) + "</div>") +
         '<div class="ex">' + esc(q.explain) + "</div></div>";
     });
-    const back = Q.mode === "exam" ? "#/program" : "#/module/" + Q.id;
-    const retryAction = Q.mode === "exam" ? "exam-retry" : "quiz-retry";
+    const back = Q.mode !== "quiz" ? "#/program" : "#/module/" + Q.id;
+    const retryAction = Q.mode === "exam" ? "exam-retry" : Q.mode === "mini" ? "mini-retry" : "quiz-retry";
+    // Что дальше: после последнего модуля группы — мини-экзамен, после мини-экзамена — следующий модуль, мини-экзамен или экзамен уровня.
+    let next = "";
+    if (pass && Q.mode === "quiz") {
+      const g = groupOfModule(moduleById(Q.id));
+      if (g && levelUnlocked(Q.level) && miniAvailable(g) && !miniPassed(g.id)) next = '<button class="btn" data-action="start-mini" data-id="' + g.id + '">🎯 Мини-экзамен группы</button>';
+    } else if (pass && Q.mode === "mini") {
+      const g = miniReady(Q.level), m = coreOf(Q.level).find((x) => !passed(x.id));
+      if (g) next = '<button class="btn" data-action="start-mini" data-id="' + g.id + '">🎯 ' + esc(g.title) + " →</button>";
+      else if (m) next = '<button class="btn" data-action="open-module" data-id="' + m.id + '">Следующий модуль →</button>';
+      else if (!levelCompleted(Q.level)) next = '<button class="btn" data-action="start-exam" data-id="' + Q.level + '">🎓 Экзамен уровня</button>';
+    }
     return '<div class="quiz-wrap"><div class="card" style="text-align:center">' +
       '<div class="result-ring ' + (pass ? "" : "fail") + '"><span class="pct">' + pct + '%</span><span class="lbl">' + ok + " / " + total + '</span></div>' +
-      "<h2>" + (pass ? (Q.mode === "exam" ? "Экзамен сдан 🎉" : "Тест пройден ✓") : "Пока не пройден") + "</h2>" +
+      "<h2>" + (pass ? (Q.mode === "exam" ? "Экзамен сдан 🎉" : Q.mode === "mini" ? "Мини-экзамен сдан 🎯" : "Тест пройден ✓") : "Пока не пройден") + "</h2>" +
       '<p class="muted">' + (pass ? "Отличный результат. " : "Порог — " + PASS + "%. Разберите ошибки и попробуйте снова. ") + "</p>" +
-      '<div class="row" style="justify-content:center"><button class="btn" data-action="' + retryAction + '">Пройти ещё раз</button><a class="btn secondary" href="' + back + '">Назад</a></div>' +
+      '<div class="row" style="justify-content:center">' + next + '<button class="btn' + (next ? " secondary" : "") + '" data-action="' + retryAction + '">Пройти ещё раз</button><a class="btn secondary" href="' + back + '">Назад</a></div>' +
       '</div><h2>Разбор ответов</h2>' + review + "</div>";
   }
   function commitQuiz() {
@@ -180,6 +206,8 @@
     const pct = Math.round((ok / total) * 100);
     if (Q.mode === "exam") {
       const p = S.exam[Q.id] || { best: 0, attempts: 0 }; S.exam[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
+    } else if (Q.mode === "mini") {
+      const p = S.mini[Q.id] || { best: 0, attempts: 0 }; S.mini[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
     } else {
       const p = S.quiz[Q.id] || { best: 0, attempts: 0 }; S.quiz[Q.id] = { best: Math.max(p.best, pct), attempts: p.attempts + 1, last: pct };
     }
@@ -296,15 +324,18 @@
         '<div class="pbar mt8"><i style="width:' + pr.pct + '%"></i></div>' +
         '<div class="xs muted mt8">' + pr.done + " / " + pr.total + " модулей" + (comp ? " · экзамен сдан" : "") + "</div></div>";
     }).join("");
+    const readyLevel = C.levels.find((l) => levelUnlocked(l.id) && !levelCompleted(l.id) && miniReady(l.id));
+    const rg = readyLevel && miniReady(readyLevel.id);
+    const miniCard = rg ? '<div class="card spread mb16"><div><div class="xs muted">Группа пройдена — пора закрепить</div><b>🎯 Мини-экзамен: ' + esc(rg.title) + '</b><div class="xs muted">' + readyLevel.icon + " " + esc(readyLevel.title) + ' · 10 вопросов</div></div><button class="btn" data-action="start-mini" data-id="' + rg.id + '">Начать →</button></div>' : "";
     const cont = nm ? '<div class="card spread"><div><div class="xs muted">Продолжить обучение</div><b>' + esc(nm.title) + '</b><div class="xs muted">' + levelById(nm.level).icon + " " + esc(levelById(nm.level).title) + (groupOfModule(nm) && !nm.jur ? " · " + esc(groupOfModule(nm).title) : "") + " · " + nm.lessons.length + " урока · ~" + nm.minutes + ' мин</div></div><button class="btn" data-action="open-module" data-id="' + nm.id + '">Открыть →</button></div>' : '<div class="card spread"><div><b>Все доступные модули пройдены 🎉</b><div class="xs muted">Откройте новые уровни экзаменами или пройдите кейсы.</div></div><a class="btn secondary" href="#/cases">Кейсы</a></div>';
     const caseCard = nc ? '<div class="card spread mt16"><div><div class="xs muted">Рекомендуемый кейс</div><b>🕵️ ' + esc(nc.title) + '</b><div class="xs muted">' + esc(nc.difficulty) + " · " + nc.steps.length + ' шагов</div></div><button class="btn secondary" data-action="open-case" data-id="' + nc.id + '">Расследовать →</button></div>' : "";
     return '<div class="hero"><div class="spread"><div><h1>С возвращением 👋</h1><p class="muted mb0">Фокус: <b style="color:var(--accent)">' + esc(focusLabel()) + '</b> · <a href="#/focus">изменить</a></p></div>' +
       '<div style="text-align:right"><div style="font-size:34px;font-weight:800;color:var(--accent)">' + op.pct + '%</div><div class="xs muted">общий прогресс<br>' + op.done + " / " + op.total + " модулей</div></div></div>" +
       '<div class="pbar gold mt16"><i style="width:' + op.pct + '%"></i></div></div>' +
       '<div class="grid g4"><div class="stat"><div class="v">' + op.done + '</div><div class="k">модулей пройдено</div></div><div class="stat"><div class="v">' + avg + '%</div><div class="k">средний балл тестов</div></div><div class="stat"><div class="v">' + casesSolved + " / " + C.cases.length + '</div><div class="k">кейсов решено</div></div><div class="stat"><div class="v">' + examsPassed + " / " + C.levels.length + '</div><div class="k">экзаменов сдано</div></div></div>' +
-      '<h2>Продолжить</h2>' + cont + caseCard +
+      '<h2>Продолжить</h2>' + miniCard + cont + caseCard +
       '<h2>Уровни</h2><div class="grid g4">' + levels + "</div>" +
-      '<div class="callout mt24"><div class="callout-title">Как устроено обучение</div>Урок → тест (порог ' + PASS + '%) → экзамен уровня открывает следующий. Юрисдикционные модули подсвечиваются по вашему фокусу. Кейсы-расследования доступны с уровня «Специалист». На уровне «Эксперт» — блок поддержания знаний.</div>';
+      '<div class="callout mt24"><div class="callout-title">Как устроено обучение</div>Урок → тест (порог ' + PASS + '%) → мини-экзамен группы → экзамен уровня открывает следующий. Юрисдикционные модули подсвечиваются по вашему фокусу. Кейсы-расследования доступны с уровня «Специалист». На уровне «Эксперт» — блок поддержания знаний.</div>';
   }
 
   function viewProgram() {
@@ -316,13 +347,13 @@
         const prev = C.levels.find((x) => x.num === l.num - 1);
         html += '<div class="card muted small">Уровень откроется после сдачи экзамена «' + esc(prev ? prev.title : "") + '». Или включите режим эксперта в <a href="#/progress">прогрессе</a>.</div>';
       } else {
-        const gs = groupsOf(l.id); const cur = gs.find((g) => g.mods.some((m) => !passed(m.id)));
+        const gs = groupsOf(l.id); const cur = gs.find((g) => !miniPassed(g.id));
         gs.forEach((g, i) => {
-          const done = g.mods.filter((m) => passed(m.id)).length; const all = done === g.mods.length;
+          const done = g.mods.filter((m) => passed(m.id)).length; const all = done === g.mods.length && miniPassed(g.id);
           const mins = g.mods.reduce((s, m) => s + (m.minutes || 0), 0);
-          html += '<details class="mgroup' + (all ? " done" : "") + '"' + (g === cur ? " open" : "") + '><summary><span class="g-num">' + (i + 1) + '</span><span class="g-main"><span class="g-title">' + g.icon + " " + esc(g.title) + '</span><span class="g-sub">' + g.mods.length + " " + plural(g.mods.length, "модуль", "модуля", "модулей") + " · ~" + String(Math.round(mins / 6) / 10).replace(".", ",") + ' ч</span></span><span class="g-meta">' + (all ? '<span class="badge pass">✓ пройдено</span>' : done + " / " + g.mods.length) + '</span></summary><div class="pbar"><i style="width:' + Math.round((done / g.mods.length) * 100) + '%;background:' + l.color + '"></i></div><div class="module-list mt8">';
+          html += '<details class="mgroup' + (all ? " done" : "") + '"' + (g === cur ? " open" : "") + '><summary><span class="g-num">' + (i + 1) + '</span><span class="g-main"><span class="g-title">' + g.icon + " " + esc(g.title) + '</span><span class="g-sub">' + g.mods.length + " " + plural(g.mods.length, "модуль", "модуля", "модулей") + " · ~" + String(Math.round(mins / 6) / 10).replace(".", ",") + ' ч · мини-экзамен</span></span><span class="g-meta">' + (all ? '<span class="badge pass">✓ пройдено</span>' : done + " / " + g.mods.length) + '</span></summary><div class="pbar"><i style="width:' + Math.round((done / g.mods.length) * 100) + '%;background:' + l.color + '"></i></div><div class="module-list mt8">';
           g.mods.forEach((m) => { html += moduleRow(m, false); });
-          html += "</div></details>";
+          html += miniRow(g) + "</div></details>";
         });
         const fo = focusOf(l.id);
         if (fo.length) { html += '<div class="module-list mt8">'; fo.forEach((m) => { html += moduleRow(m, true); }); html += "</div>"; }
@@ -339,13 +370,19 @@
         if (examAvailable(l.id)) {
           html += '<div class="card spread mt16" style="border-left:3px solid ' + l.color + '"><div><b>🎓 Экзамен уровня</b><div class="xs muted">12 случайных вопросов из экзаменационного банка: ситуации и расчёты, которых нет в тестах модулей. Порог ' + PASS + "%." + (ex ? " Лучший: " + ex.best + "%." : "") + (ex && ex.best >= PASS ? " Сдан ✓ — следующий уровень открыт." : "") + '</div></div><button class="btn" data-action="start-exam" data-id="' + l.id + '">' + (ex ? "Пересдать" : "Сдать экзамен") + "</button></div>";
         } else {
-          const left = coreOf(l.id).filter((m) => !passed(m.id)).length;
-          html += '<div class="card mt16 muted small">🎓 Экзамен уровня откроется после прохождения всех основных модулей (осталось: ' + left + ").</div>";
+          const left = coreOf(l.id).filter((m) => !passed(m.id)).length, leftMini = gs.filter((g) => !miniPassed(g.id)).length;
+          html += '<div class="card mt16 muted small">🎓 Экзамен уровня откроется, когда вы пройдёте все основные модули и мини-экзамены групп. Осталось модулей: ' + left + ", мини-экзаменов: " + leftMini + ".</div>";
         }
       }
       html += "</div>";
     });
     return html;
+  }
+  function miniRow(g) {
+    const r = S.mini[g.id], left = g.mods.filter((m) => !passed(m.id)).length;
+    const badge = miniPassed(g.id) ? '<span class="badge pass">✓ Сдан · ' + r.best + "%</span> " : r ? '<span class="badge fail">' + r.best + "%</span> " : "";
+    return '<div class="card spread mini-row"><div><b>🎯 Мини-экзамен группы</b><div class="xs muted">' + (left ? "Откроется после всех модулей группы. Осталось: " + left + "." : "10 вопросов: новые ситуации и темы из тестов модулей. Порог " + PASS + "%.") + "</div></div><div class=\"row\">" + badge +
+      (left ? '<span class="badge">🔒</span>' : '<button class="btn' + (miniPassed(g.id) ? " secondary" : "") + '" data-action="start-mini" data-id="' + g.id + '">' + (r ? "Пересдать" : "Начать") + "</button>") + "</div></div>";
   }
   function moduleRow(m, isFocus, optional) {
     const j = m.jur ? jurById(m.jur) : null;
@@ -541,12 +578,15 @@
     });
     let quizRows = "";
     C.modules.forEach((m) => { const q = S.quiz[m.id]; if (!q) return; quizRows += "<tr><td>" + esc(m.title) + "</td><td>" + q.best + "%</td><td>" + q.attempts + "</td><td>" + (q.best >= PASS ? "✓" : "—") + "</td></tr>"; });
+    let miniRows = "";
+    C.levels.forEach((l) => groupsOf(l.id).forEach((g) => { const r = S.mini[g.id]; if (!r) return; miniRows += "<tr><td>" + l.icon + " " + esc(g.title) + "</td><td>" + r.best + "%</td><td>" + r.attempts + "</td><td>" + (r.best >= PASS ? "✓" : "—") + "</td></tr>"; }));
     let caseRows = "";
     C.cases.forEach((c) => { const r = S.cases[c.id]; if (!r) return; caseRows += "<tr><td>" + esc(c.title) + "</td><td>" + r.best + "%</td><td>" + r.attempts + "</td><td>" + (r.best >= PASS ? "✓" : "—") + "</td></tr>"; });
     return '<h1>Прогресс и настройки</h1><p class="page-sub">Общий прогресс: <b>' + op.pct + "%</b> (" + op.done + "/" + op.total + ' модулей). Прогресс хранится локально в этом браузере.</p>' +
       '<div class="grid g2">' + levels + "</div>" +
       '<div class="card mt16"><div class="switch-row" data-action="toggle-unlock"><span class="switch ' + (S.unlockAll ? "on" : "") + '"></span><span>Режим эксперта: открыть все уровни без экзаменов</span></div></div>' +
       '<h2>Результаты тестов</h2>' + (quizRows ? '<div class="table-scroll"><table class="cmp-table"><tr><th>Модуль</th><th>Лучший</th><th>Попыток</th><th>Пройден</th></tr>' + quizRows + "</table></div>" : '<div class="empty">Пока нет результатов.</div>') +
+      '<h2>Мини-экзамены групп</h2>' + (miniRows ? '<div class="table-scroll"><table class="cmp-table"><tr><th>Группа</th><th>Лучший</th><th>Попыток</th><th>Сдан</th></tr>' + miniRows + "</table></div>" : '<div class="empty">Пока нет результатов.</div>') +
       '<h2>Результаты кейсов</h2>' + (caseRows ? '<div class="table-scroll"><table class="cmp-table"><tr><th>Кейс</th><th>Лучший</th><th>Попыток</th><th>Решён</th></tr>' + caseRows + "</table></div>" : '<div class="empty">Пока нет результатов.</div>') +
       '<h2>Данные</h2><div class="card"><div class="row">' +
       '<button class="btn secondary" data-action="export">⬇ Экспорт прогресса (JSON)</button>' +
@@ -570,9 +610,16 @@
       case "module": html = viewModule(arg); nav = "program"; break;
       case "lesson": html = viewLesson(arg, parseInt(arg2, 10) || 0); nav = "program"; break;
       case "quiz": if (!Q || Q.mode !== "quiz" || Q.id !== arg) Q = initQuiz(arg); html = Q ? renderQuiz() : '<div class="empty">Модуль не найден.</div>'; nav = "program"; break;
+      case "mini": {
+        const g = groupById(arg);
+        if (!g) html = '<div class="empty">Группа не найдена.</div>';
+        else if (!levelUnlocked(g.level) || !miniAvailable(g)) html = '<div class="empty">Мини-экзамен пока закрыт: сначала пройдите все модули группы «' + esc(g.title) + '». <a href="#/program">К программе</a></div>';
+        else { if (!Q || Q.mode !== "mini" || Q.id !== arg) Q = initMini(arg); html = renderQuiz(); }
+        nav = "program"; break;
+      }
       case "exam":
         if (!levelById(arg)) html = '<div class="empty">Уровень не найден.</div>';
-        else if (!examAvailable(arg)) html = '<div class="empty">Экзамен пока закрыт: сначала пройдите все основные модули уровня. <a href="#/program">К программе</a></div>';
+        else if (!examAvailable(arg)) html = '<div class="empty">Экзамен пока закрыт: сначала пройдите все основные модули уровня и мини-экзамены групп. <a href="#/program">К программе</a></div>';
         else { if (!Q || Q.mode !== "exam" || Q.id !== arg) Q = initExam(arg); html = renderQuiz(); }
         nav = "program"; break;
       case "cases": html = viewCases(); break;
@@ -634,7 +681,7 @@
   /* ---------- уход с непрочитанного урока ---------- */
   // Если урок не отмечен прочитанным и пользователь уходит со страницы (к модулю, в программу,
   // в другой раздел), показываем окно: «Урок прочитан» / «Вернусь позже» / «Остаться».
-  const LEAVE_ACTIONS = ["open-module", "open-level", "open-case", "start-quiz", "start-exam"];
+  const LEAVE_ACTIONS = ["open-module", "open-level", "open-case", "start-quiz", "start-mini", "start-exam"];
   let leaveBypass = false, leaveResume = null, leaveLesson = null;
   function currentLesson() {
     const p = (location.hash || "").replace(/^#\//, "").split("/");
@@ -705,6 +752,8 @@
       case "quiz-answer": if (Q && Q.answers[Q.idx] == null) { Q.answers[Q.idx] = idx; render(); } break;
       case "quiz-next": if (Q) { if (Q.idx + 1 >= Q.questions.length) { Q.done = true; commitQuiz(); } else Q.idx++; render(); } break;
       case "quiz-retry": Q = initQuiz(Q.id); render(); break;
+      case "start-mini": Q = initMini(id); go("#/mini/" + id); break;
+      case "mini-retry": Q = initMini(Q.id); render(); break;
       case "start-exam": Q = initExam(id); go("#/exam/" + id); break;
       case "exam-retry": Q = initExam(Q.id); render(); break;
       case "open-case": K = initCase(id); go("#/case/" + id); break;
