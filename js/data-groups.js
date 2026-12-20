@@ -26,7 +26,7 @@ CONTENT.groups = {
     { id: "s-g-process", icon: "🔧", title: "Процессы комплаенса",
       modules: ["s-edd", "s-monitoring", "s-travelrule", "s-screening", "s-sar"] },
     { id: "s-g-risks", icon: "🎯", title: "Специальные риски",
-      modules: ["s-marketabuse", "s-fraud", "s-tax", "s-tbml", "s-dnfbp", "s-ubo", "s-channels"] },
+      modules: ["s-marketabuse", "s-fraud", "s-tf-social", "s-tax", "s-tbml", "s-dnfbp", "s-ubo", "s-channels"] },
     { id: "s-g-intl", icon: "🌐", title: "Международные стандарты",
       modules: ["s-fatf40", "s-intl-arch"] },
     { id: "s-g-frontier", icon: "🔭", title: "Новые темы и технологии",
@@ -36,7 +36,7 @@ CONTENT.groups = {
     { id: "i-g-method", icon: "🧭", title: "Методология и инструменты",
       modules: ["i-tracing", "i-techmin", "i-method", "i-lawenforcement"] },
     { id: "i-g-typologies", icon: "🚩", title: "Типологии и признаки",
-      modules: ["i-typologies", "i-redflags", "i-sanctions-adv", "i-trafficking"] },
+      modules: ["i-typologies", "i-redflags", "i-tf-invest", "i-sanctions-adv", "i-trafficking"] },
     { id: "i-g-defi", icon: "🔬", title: "DeFi-расследования",
       modules: ["i-defi-anatomy", "i-defi-offramps", "i-defi-mixers", "i-defi-bridges", "i-defi-dex", "i-defi-lending", "i-defi-mev", "i-defi-staking", "i-defi-games", "i-defi-casework"] }
   ],
