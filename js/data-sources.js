@@ -159,7 +159,7 @@
     "e-knowledge": "fatf40 egmont wolfsberg", "e-prac-ewra": "fatfva ebarf basel", "e-prac-monitoring": "ffiec wolfsberg", "e-prac-docs": "eccp ofacframe haider",
     // Юрисдикции: дополнение к их собственным спискам
     "j-eu": "ebatr dora", "j-eu-mica": "dora", "j-eu-aml": "ebatr ebarf eumap", "j-uk": "poca ncasar", "j-us": "fincencvc ofacvc",
-    "j-us-laws": "fincencvc cframl cfrsar cfrtr", "j-us-enforcement": "binance okx kucoin bitmex td",
+    "j-eu-national": "mica dora ebatr", "j-us-laws": "fincencvc cframl cfrsar cfrtr", "j-us-enforcement": "binance okx kucoin bitmex td",
   };
   CONTENT.moduleSources = {};
   for (const id in map) CONTENT.moduleSources[id] = map[id].split(" ");
